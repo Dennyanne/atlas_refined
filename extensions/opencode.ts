@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills", "atlas", "turn-hook.mjs");
 
-// OpenCode runs on Bun, so its own binary runs the hook. ATLAS_NODE overrides it; anything else falls back to PATH.
+// A compiled OpenCode binary is not named node or bun, so this usually falls back to PATH. ATLAS_NODE overrides it.
 const NODE = process.env.ATLAS_NODE || (/^(node|bun)(\.exe)?$/i.test(path.basename(process.execPath)) ? process.execPath : "node");
 
 // Cheap check before starting a process: is there an atlas in this folder or one above it?
@@ -48,12 +48,12 @@ export const AtlasPlugin: Plugin = async ({ client, directory, worktree }) => {
   return {
     "chat.message": async (input, output) => {
       if (open.has(input.sessionID) || !hasAtlas(cwd)) return;
+      open.add(input.sessionID);
       // A subagent session's prompt is not the person's turn; the parent session records the whole thing.
       try {
         const { data } = await client.session.get({ path: { id: input.sessionID } });
-        if (data?.parentID) return;
+        if (data?.parentID) { open.delete(input.sessionID); return; }
       } catch { /* if the lookup fails, record rather than lose the turn */ }
-      open.add(input.sessionID);
       // The label is what the person typed: the text parts, minus anything OpenCode injected itself.
       const prompt = output.parts
         .filter((p) => p.type === "text" && !p.synthetic)
