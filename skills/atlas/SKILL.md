@@ -86,7 +86,8 @@ stops, kept as git trees under `refs/atlas/turns/`, with the prompt in `.git/atl
 never committed or pushed). The build shows them as a second, purple row above the commits, and the hook rebuilds the
 page after any turn that changed files or moved HEAD. Turns that changed nothing are skipped. Publishing still only
 happens when `/atlas` runs. In Pi, the package's extension (`extensions/atlas.ts`) runs the same hook, and the skill
-is `/skill:atlas`.
+is `/skill:atlas`. In OpenCode, the plugin (`extensions/opencode.ts`, linked into `~/.config/opencode/plugins/`)
+runs the same hook, and this skill is loaded by name from `~/.config/opencode/skills/`.
 
 **Asking Claude:** right-clicking a box offers Explain / How does it connect / What's risky / Ask a question.
 The page sends Claude the map around that box (names, summaries, file paths, connections, columns), not the

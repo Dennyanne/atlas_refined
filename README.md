@@ -97,6 +97,21 @@ publishing, so you get the path to `.atlas/atlas.html`; "Ask Claude" in the page
 can paste into Pi. The extension runs the hook with Pi's own Node; set `ATLAS_NODE` to use another one. Don't also
 link `skills/atlas` into `~/.agents/skills`, or the skill loads twice.
 
+**In OpenCode.** Link the skill and the plugin into OpenCode's config folder:
+
+```
+git clone https://github.com/papapitufo/atlas ~/atlas
+mkdir -p ~/.config/opencode/skills ~/.config/opencode/plugins
+ln -s ~/atlas/skills/atlas ~/.config/opencode/skills/atlas
+ln -s ~/atlas/extensions/opencode.ts ~/.config/opencode/plugins/atlas.ts
+```
+
+Then start OpenCode in a repo and ask it to map the codebase with the atlas skill. The plugin
+(`extensions/opencode.ts`) does what the hooks do for Claude Code, so agent turns show up on the second row too,
+labelled "OpenCode". OpenCode has no artifact publishing, so you get the path to `.atlas/atlas.html`; "Ask Claude"
+in the page falls back to copying a prompt you can paste into OpenCode. The plugin runs the hook with OpenCode's
+own Bun; set `ATLAS_NODE` to use another runtime.
+
 **What gets stored.** Snapshots are git trees under `refs/atlas/turns/`, and the log is `.git/atlas/turns.jsonl`.
 Neither is pushed, and your branch, staged files and stash are never touched. Running `/atlas` also leaves
 `.git/atlas/enabled`, which turns recording on for that clone. To stop recording in one repo, delete that file. To clear
