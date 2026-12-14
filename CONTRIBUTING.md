@@ -13,7 +13,8 @@ Thanks for helping. Atlas is a side project with one maintainer, so replies can 
 ## How the code is laid out
 
 - `skills/atlas/build.mjs` scans a repo and writes the page data. `skills/atlas/viewer.html` is the page.
-  `skills/atlas/turn-hook.mjs` records Claude turns. `SKILL.md` is what Claude follows when someone runs `/atlas`.
+  `skills/atlas/turn-hook.mjs` records agent turns. `SKILL.md` is what the agent follows when someone runs `/atlas`.
+  `extensions/atlas.ts` (Pi) and `extensions/opencode.ts` (OpenCode) run the same hook for those hosts.
 - **Node built-ins only.** No dependencies, no build step, no framework in the page.
 - Each language's import reader lives in `build.mjs` (`jsImports`, `jvmImports`, `pyImports`, …) and returns
   `{ local: [files], external: [names] }`. A new language is a reader, an entry in `LANG` and `importsOf`, an outline
