@@ -35,7 +35,14 @@ function main() {
 
   const snapshot = () => {
     const idx = path.join(dir, `index-${sid}`);
-    try { fs.copyFileSync(path.join(gdir, "index"), idx); } catch {} // start from the real index: only changed files get re-read
+    // Start from the real index: only changed files get re-read. Keep its mtime too: git trusts a cached entry
+    // unless it is as new as the index file, so a fresh mtime would hide a same-size edit made in the same second
+    // as the last index write.
+    try {
+      const real = path.join(gdir, "index");
+      fs.copyFileSync(real, idx);
+      try { const s = fs.statSync(real); fs.utimesSync(idx, s.atime, s.mtime); } catch {}
+    } catch {}
     const env = { GIT_INDEX_FILE: idx };
     if (git(["add", "-A", "--", ".", ":(exclude).atlas"], env) == null) return null;
     return git(["write-tree"], env);
