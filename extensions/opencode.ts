@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills", "atlas", "turn-hook.mjs");
 
-// OpenCode runs on Bun, so its own binary runs the hook. ATLAS_NODE overrides it; anything else falls back to PATH.
+// A compiled OpenCode binary is not named node or bun, so this usually falls back to PATH. ATLAS_NODE overrides it.
 const NODE = process.env.ATLAS_NODE || (/^(node|bun)(\.exe)?$/i.test(path.basename(process.execPath)) ? process.execPath : "node");
 
 // Cheap check before starting a process: is there an atlas in this folder or one above it?
@@ -51,12 +51,13 @@ export default Plugin.define({
     await ctx.session.hook("prompt", async (event) => {
       const sessionID = event.sessionID;
       if (open.has(sessionID) || !hasAtlas(cwd)) return;
+      // Mark the turn open before the lookup, so a second prompt that arrives meanwhile doesn't start another.
+      open.add(sessionID);
       // A subagent session's prompt is not the person's turn; the parent session records the whole thing.
       try {
         const session = await ctx.session.get({ sessionID });
-        if (session.parentID) return;
+        if (session?.parentID) { open.delete(sessionID); return; }
       } catch { /* if the lookup fails, record rather than lose the turn */ }
-      open.add(sessionID);
       // The V2 prompt hook runs at admission, before skills expand, so this is what the person typed.
       await run("start", cwd, { cwd, session_id: sessionID, prompt: event.prompt.text, agent: "OpenCode" });
     });
