@@ -1,11 +1,11 @@
 // OpenCode plugin for Atlas. Does what hooks/hooks.json does for Claude Code: records what each agent turn
 // changed (in repos that have .atlas/model.json) and rebuilds the page. All the work stays in turn-hook.mjs.
-//   message sent (chat.message) -> `turn-hook.mjs start`, awaited, so the snapshot comes before any edit
-//   session idle (session.idle) -> `turn-hook.mjs stop`: the run finished, like Claude's Stop
+//   prompt admitted (session.hook "prompt") -> `turn-hook.mjs start`, awaited, so the snapshot comes before any edit
+//   session idle (session.idle event)       -> `turn-hook.mjs stop`: the run finished, like Claude's Stop
 // Install by symlinking this file into ~/.config/opencode/plugins/atlas.ts and skills/atlas into
 // ~/.config/opencode/skills/atlas (see README). Either way the hook path below resolves: through the
 // plugin symlink to this repo, or through the skill symlink beside the plugins folder.
-import type { Plugin } from "@opencode-ai/plugin";
+import { Plugin } from "@opencode/plugin";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -38,35 +38,38 @@ function run(ev: "start" | "stop", cwd: string, payload: Record<string, unknown>
   });
 }
 
-export const AtlasPlugin: Plugin = async ({ client, directory, worktree }) => {
-  // worktree is "/" outside a git repo; directory is where OpenCode was started.
-  const cwd = worktree && worktree !== "/" ? worktree : directory;
-  // Sessions with a turn already open. A message queued while the agent is busy belongs to that turn,
-  // so it must not take a fresh snapshot or replace the label.
-  const open = new Set<string>();
+export default Plugin.define({
+  id: "atlas",
+  async setup(ctx) {
+    // directory is where OpenCode was started; the hook resolves the exact git top level itself.
+    const cwd = ctx.location.directory;
+    // Sessions with a turn already open. A message queued while the agent is busy belongs to that turn,
+    // so it must not take a fresh snapshot or replace the label.
+    const open = new Set<string>();
+    const controller = new AbortController();
 
-  return {
-    "chat.message": async (input, output) => {
-      if (open.has(input.sessionID) || !hasAtlas(cwd)) return;
-      open.add(input.sessionID);
+    await ctx.session.hook("prompt", async (event) => {
+      const sessionID = event.sessionID;
+      if (open.has(sessionID) || !hasAtlas(cwd)) return;
+      // Mark the turn open before the lookup, so a second prompt that arrives meanwhile doesn't start another.
+      open.add(sessionID);
       // A subagent session's prompt is not the person's turn; the parent session records the whole thing.
       try {
-        const { data } = await client.session.get({ path: { id: input.sessionID } });
-        if (data?.parentID) { open.delete(input.sessionID); return; }
+        const session = await ctx.session.get({ sessionID });
+        if (session?.parentID) { open.delete(sessionID); return; }
       } catch { /* if the lookup fails, record rather than lose the turn */ }
-      // The label is what the person typed: the text parts, minus anything OpenCode injected itself.
-      const prompt = output.parts
-        .filter((p) => p.type === "text" && !p.synthetic)
-        .map((p) => p.text)
-        .join("\n");
-      await run("start", cwd, { cwd, session_id: input.sessionID, prompt, agent: "OpenCode" });
-    },
+      // The V2 prompt hook runs at admission, before skills expand, so this is what the person typed.
+      await run("start", cwd, { cwd, session_id: sessionID, prompt: event.prompt.text, agent: "OpenCode" });
+    });
 
-    event: async ({ event }) => {
-      if (event.type !== "session.idle") return;
-      const sessionID = event.properties.sessionID;
-      if (!open.delete(sessionID)) return;
-      await run("stop", cwd, { cwd, session_id: sessionID });
-    },
-  };
-};
+    void (async () => {
+      for await (const event of ctx.event.subscribe({ types: ["session.idle"], signal: controller.signal })) {
+        const sessionID = event.data.sessionID;
+        if (!open.delete(sessionID)) continue;
+        await run("stop", cwd, { cwd, session_id: sessionID });
+      }
+    })().catch(() => {});
+
+    return () => controller.abort();
+  },
+});

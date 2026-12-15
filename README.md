@@ -97,7 +97,7 @@ publishing, so you get the path to `.atlas/atlas.html`; "Ask Claude" in the page
 can paste into Pi. The extension runs the hook with Pi's own Node; set `ATLAS_NODE` to use another one. Don't also
 link `skills/atlas` into `~/.agents/skills`, or the skill loads twice.
 
-**In OpenCode.** Link the skill and the plugin into OpenCode's config folder:
+**In OpenCode** (2.x; the plugin uses OpenCode's V2 plugin API). Link the skill and the plugin into OpenCode's config folder:
 
 ```
 git clone https://github.com/papapitufo/atlas ~/atlas
