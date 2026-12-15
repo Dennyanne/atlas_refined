@@ -3,6 +3,11 @@
 Atlas follows the `version` in `.claude-plugin/plugin.json`. Claude Code uses it to decide whether there's an
 update, so raise it with every release (see "Releasing" in the README).
 
+## Unreleased
+
+- **Fix:** a turn that changed a file without changing its size, in the same second as the last commit or `git add`,
+  is recorded again. It could be dropped when the turn ended in a later second (#29).
+
 ## 0.6.0 - 2026-12-12
 
 - **Rust** (#17, by zdcthomas). `.rs` files get arrows from real `use` trees and `crate::` / `super::` / `self::` paths, with one module
