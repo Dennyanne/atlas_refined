@@ -44,7 +44,9 @@ function main() {
       try { const s = fs.statSync(real); fs.utimesSync(idx, s.atime, s.mtime); } catch {}
     } catch {}
     const env = { GIT_INDEX_FILE: idx };
-    if (git(["add", "-A", "--", ".", ":(exclude).atlas"], env) == null) return null;
+    // A repo that ignores .atlas itself (".atlas/" in .gitignore) makes the exclude fail: git refuses to name an
+    // ignored path. Its files are never added then anyway, so try once more without the exclude.
+    if (git(["add", "-A", "--", ".", ":(exclude).atlas"], env) == null && git(["add", "-A", "--", "."], env) == null) return null;
     return git(["write-tree"], env);
   };
   const head = () => git(["rev-parse", "-q", "--verify", "HEAD"]) || "";
