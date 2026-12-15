@@ -27,20 +27,33 @@ const LANG = { ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js", ".js": "js
 const APEX_DIR = { ".cls": "classes", ".trigger": "triggers" };
 const isApex = (f) => { const d = APEX_DIR[path.extname(f)]; return !!d && f.split("/").slice(0, -1).includes(d); };
 const exts = model.extensions || Object.keys(LANG);
-const SKIP = ["node_modules", "dist", "build", "target", "out", ".next", "coverage", "__pycache__", "venv", ".venv", "site-packages", "vendor", "Pods", ".gradle", "testdata"];
+// Build output is skipped by name only outside git: in a git repo, .gitignore says what is output, so a tracked
+// scripts/build/ stays on the map. Third-party folders are skipped by name either way.
+const OUTPUT = ["dist", "build", "target", "out", ".next", "coverage", "__pycache__"];
+const THIRD_PARTY = ["node_modules", "venv", ".venv", "site-packages", "vendor", "Pods", ".gradle", "testdata"];
 const exclude = (model.exclude || []).map(globRe);
 
-// 1. Files
-const files = [], packageJsons = [];
-(function walk(dir) {
+const listed = (() => {
+  const r = spawnSync("git", ["-C", repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { maxBuffer: 1 << 30 });
+  return r.status === 0 ? r.stdout.toString().split("\0").filter((f) => f && fs.lstatSync(path.join(repo, f), { throwIfNoEntry: false })?.isFile()) : null;
+})();
+const SKIP = listed ? THIRD_PARTY : [...OUTPUT, ...THIRD_PARTY];
+const skipped = (rel) => rel.split("/").some((name, i, parts) => {
+  const sub = parts.slice(0, i + 1).join("/");
+  return name.startsWith(".") || (i < parts.length - 1 && SKIP.includes(name)) || exclude.some((r) => r.test(sub) || (i < parts.length - 1 && r.test(sub + "/")));
+});
+const repoFiles = listed ? listed.filter((f) => !skipped(f)).sort() : [];
+if (!listed) (function walk(dir) {
   for (const e of fs.readdirSync(path.join(repo, dir), { withFileTypes: true })) {
     const rel = dir ? `${dir}/${e.name}` : e.name;
     if (e.name.startsWith(".") || SKIP.includes(e.name) || exclude.some((r) => r.test(rel) || r.test(rel + "/"))) continue;
-    if (e.name === "package.json") packageJsons.push(rel);
-    if (e.isDirectory()) walk(rel);
-    else if (exts.includes(path.extname(e.name)) && !e.name.endsWith(".d.ts") && (!APEX_DIR[path.extname(e.name)] || isApex(rel))) files.push(rel);
+    if (e.isDirectory()) walk(rel); else repoFiles.push(rel);
   }
 })("");
+
+// 1. Files
+const packageJsons = repoFiles.filter((f) => path.basename(f) === "package.json");
+const files = repoFiles.filter((rel) => { const name = path.basename(rel); return exts.includes(path.extname(name)) && !name.endsWith(".d.ts") && (!APEX_DIR[path.extname(name)] || isApex(rel)); });
 const fileSet = new Set(files);
 const src = new Map(files.map((f) => [f, fs.readFileSync(path.join(repo, f), "utf8")]));
 const langOf = (f) => (APEX_DIR[path.extname(f)] && !isApex(f) ? undefined : LANG[path.extname(f)]);
@@ -451,15 +464,8 @@ for (const f of files) {
     addTable({ name, columns: cols, refs, file: f, sym: cls, entity: true });
   }
 }
-// SQL migrations and Prisma schemas live outside the code files, so walk for them separately.
-const schemaFiles = [];
-(function walk(dir) {
-  for (const e of fs.readdirSync(path.join(repo, dir), { withFileTypes: true })) {
-    const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (e.name.startsWith(".") || SKIP.includes(e.name) || exclude.some((r) => r.test(rel) || r.test(rel + "/"))) continue;
-    if (e.isDirectory()) walk(rel); else if (/\.(sql|prisma)$/.test(e.name)) schemaFiles.push(rel);
-  }
-})("");
+// SQL migrations and Prisma schemas live outside the code files.
+const schemaFiles = repoFiles.filter((f) => /\.(sql|prisma)$/.test(f));
 // SQL CREATE TABLE: in .sql files, and in strings inside JS and Python code (node:sqlite, sqlite3, raw drivers).
 function sqlTables(f, text) {
   for (const m of text.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:["`]?\w+["`]?\.)?["`]?(\w+)["`]?\s*\(/gi)) {
