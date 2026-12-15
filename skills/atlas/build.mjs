@@ -466,9 +466,9 @@ for (const f of files) {
 }
 // SQL migrations and Prisma schemas live outside the code files.
 const schemaFiles = repoFiles.filter((f) => /\.(sql|prisma)$/.test(f));
-for (const f of schemaFiles.sort()) {
-  const text = fs.readFileSync(path.join(repo, f), "utf8");
-  if (f.endsWith(".sql")) for (const m of text.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:["`]?\w+["`]?\.)?["`]?(\w+)["`]?\s*\(/gi)) {
+// SQL CREATE TABLE: in .sql files, and in strings inside JS and Python code (node:sqlite, sqlite3, raw drivers).
+function sqlTables(f, text) {
+  for (const m of text.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:["`]?\w+["`]?\.)?["`]?(\w+)["`]?\s*\(/gi)) {
     const cols = [], refs = [];
     for (const part of topLevel(block(text, m.index + m[0].length - 1))) {
       const r = part.match(/references\s+(?:["`]?\w+["`]?\.)?["`]?(\w+)/i); if (r) refs.push(r[1]);
@@ -478,6 +478,11 @@ for (const f of schemaFiles.sort()) {
     }
     addTable({ name: m[1], columns: cols, refs, file: f, sql: true });
   }
+}
+for (const f of files) if (langOf(f) === "js" || langOf(f) === "py") sqlTables(f, src.get(f));
+for (const f of schemaFiles.sort()) {
+  const text = fs.readFileSync(path.join(repo, f), "utf8");
+  if (f.endsWith(".sql")) sqlTables(f, text);
   if (f.endsWith(".prisma")) for (const m of text.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)) {
     const cols = [], refs = [];
     for (const line of m[2].split("\n")) {
@@ -588,6 +593,8 @@ for (const f of files) {
     }
     for (const m of text.matchAll(/\.from\(\s*["'](\w+)["']\s*\)/g)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "SQL");
   }
+  if (langOf(f) === "js" || langOf(f) === "py") // raw SQL in strings: SELECT … FROM t, INSERT INTO t, UPDATE t, JOIN t
+    for (const m of text.matchAll(/\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+["`]?(\w+)/g)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "SQL");
   if (langOf(f) === "rs") { // SeaORM entities, and table names after a SQL keyword inside string literals (sqlx and friends)
     for (const m of text.matchAll(/\btable_name\s*=\s*"(\w+)"/g)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "maps");
     for (const s of rsStrip(text).matchAll(/"(?:\\.|[^"\\])*"/g)) for (const m of s[0].matchAll(/\b(?:from|join|into|update)\s+(?:\w+\.)?(\w+)/gi)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "SQL");
