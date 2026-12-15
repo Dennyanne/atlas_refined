@@ -93,6 +93,34 @@ test("a message queued mid-turn does not restart the turn", async () => {
   assert.match(git(dir, "diff", t.a, t.b), /a = 3/); // both edits are in the one turn
 });
 
+test("a second message during the session lookup does not start a second turn", async () => {
+  const dir = repo(true);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let lookups = 0;
+  const hooks = await AtlasPlugin({
+    directory: dir,
+    worktree: dir,
+    client: {
+      session: {
+        get: async () => { lookups++; await gate; return { data: {} }; },
+      },
+    },
+  });
+  const message = (text) =>
+    hooks["chat.message"]({ sessionID: "s1" }, { message: {}, parts: [{ type: "text", text }] });
+  const first = message("first");
+  const second = message("also this");
+  release();
+  await Promise.all([first, second]);
+  fs.writeFileSync(path.join(dir, "a.js"), "export const a = 2;\n");
+  await hooks.event({ event: { type: "session.idle", properties: { sessionID: "s1" } } });
+  const [t, ...rest] = turns(dir);
+  assert.equal(rest.length, 0);
+  assert.equal(t.prompt, "first");
+  assert.equal(lookups, 1);
+});
+
 test("a turn that changes nothing is skipped", async () => {
   const dir = repo(true);
   await (await fakeOpenCode(dir)).turn("what does a.js do?");
