@@ -11,7 +11,7 @@ box in place, arrows attach to the deepest open box, and arrows leaving an open 
 its border. Hovering shows one line. Your job is the **meaning**. The builder works out the **facts**.
 
 Files in this skill's folder (the base directory shown when this skill loads):
-- `build.mjs`: scans the repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, and Apex classes/triggers and Lightning Web
+- `build.mjs`: scans the repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, Elixir, and Apex classes/triggers and Lightning Web
   Components for Salesforce DX), places every file in your groups, derives arrows
   from real imports, detects outside services, and writes `atlas.html` + `index.json` beside the model.
 - `viewer.html`: the page. **Don't restyle or edit it** for a single repo.
@@ -41,7 +41,7 @@ Files in this skill's folder (the base directory shown when this skill loads):
    - **Quiet:** mark a utility hub that everything imports (`shared`, `utils`) `"quiet": true` so it doesn't
      tangle the map.
    - **Tables:** mark the datastore `"tables": true`. The builder reads Drizzle, JPA `@Entity`, SQL
-     `CREATE TABLE` and Prisma, puts each table inside it (with columns, PK/FK and foreign-key arrows), and
+     `CREATE TABLE`, Prisma and Ecto, puts each table inside it (with columns, PK/FK and foreign-key arrows), and
      links the code that uses each table. If the datastore also owns files, they move into a "Schema code" box.
    - **Notes:** a ≤10-word line for each file that has no opening comment (the build lists them).
      The build takes a file's summary from an `@description` / `@file` / `@fileoverview` tag first, else its opening
@@ -165,6 +165,16 @@ across workspace crates too (`pub use x::*` is followed). `mod` lines make no ar
 code writes them, with underscores: `"packages": ["aws_sdk_*", "reqwest"]`. With `"tables": true`, a SeaORM entity
 links to its `table_name`, and SQL in a string (`FROM orders`) links to that table. Not read: `#[path]`, modules made
 by macros, and a `[lib]` or `[[bin]]` with its own name or path. Good `exclude` entries: `"**/benches/**"`.
+
+**Elixir:** a module is found by its `defmodule`, not its path. `alias` (with `{…}` and `as:`), `import`, `use`,
+`%Struct{}` and `Mod.fun` become arrows to the file that defines the module. Strings, comments and docs make no
+arrow. In HEEx, `.heex` files and `~H`, remote components (`<MyAppWeb.Nav.bar>`) and `{…}` code count, and a module
+links to its colocated `.html.heex` and to what `embed_templates` names. `<.local>` components come in through `use`,
+so mark the `MyAppWeb` module `"quiet": true`. Outside packages are named by their root module:
+`"packages": ["Stripe", "Oban"]`. With `"tables": true`, Ecto `schema "t"` blocks and the migrations (replayed in
+order: create, alter, add, remove, rename, drop; `def down` skipped) are the tables, and code that names a schema
+module links to its table. A file summary comes from its `@moduledoc`. Good `exclude` entries: `"test/**"`,
+`"config/**"`.
 
 **Salesforce DX:** each package directory in `sfdx-project.json` (`force-app`, `2gp-packages/<name>`, …) is one
 Apex namespace. A class links to the classes in its own namespace whose names it uses. LWC `c/…` and
