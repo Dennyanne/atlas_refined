@@ -575,7 +575,7 @@ function ectoSchemas(f, text) {
         const t = raw.trim(), opt = (k) => (t.match(new RegExp(`\\b${k}:\\s*:?(\\w+)`)) || [])[1];
         let c;
         if ((c = t.match(/^field\(?\s*:(\w+)\s*(?:,\s*(\{[^}]*\}|[:\w.]+))?/)) && opt("virtual") !== "true")
-          cols.push({ n: opt("source") || c[1], t: (c[2] || "string").replace(/^:/, ""), k: c[1] === pk?.[2] ? "pk" : "" });
+          cols.push({ n: opt("source") || c[1], t: (c[2] || "string").replace(/^:/, ""), k: c[1] === pk?.[2] || opt("primary_key") === "true" ? "pk" : "" });
         else if ((c = t.match(/^belongs_to\(?\s*:(\w+)\s*,\s*([A-Z][\w.]*)/))) {
           refs.push(expand(c[2]));
           if (opt("define_field") !== "false") cols.push({ n: opt("foreign_key") || `${c[1]}_id`, t: "→ " + c[2].split(".").pop(), k: "fk" });

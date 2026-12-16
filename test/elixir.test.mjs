@@ -200,3 +200,20 @@ test("a file summary comes from its @moduledoc", () => {
   assert.equal(sum["lib/app/rosters.ex"], "Who plays on which team, by season.");
   assert.equal(sum["lib/app/clock.ex"], "The time in the org time zone.");
 });
+
+test("a field marked primary_key: true under @primary_key false is the key", () => {
+  const data = buildOf({
+    "lib/app/sports/sport.ex": [
+      "defmodule App.Sports.Sport do",
+      "  use Ecto.Schema",
+      "  @primary_key false",
+      '  schema "sports" do',
+      "    field :code, :string, primary_key: true",
+      "    field :name, :string",
+      "  end",
+      "end",
+    ].join("\n"),
+  }, dbModel);
+  const sports = data.nodes.find((n) => n.kind === "table" && n.name === "sports");
+  assert.deepEqual(sports.columns.map((c) => c.n + (c.k ? ":" + c.k : "")), ["code:pk", "name"]);
+});
