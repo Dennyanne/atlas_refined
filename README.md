@@ -65,6 +65,12 @@ recorded, and the local `atlas.html` rebuilds itself. Repos without an atlas are
 that ships its own `.atlas/model.json`, until you run `/atlas` in it yourself. To update the published copy, run
 `/atlas` again.
 
+To stop recording turns, set `"turns": false` in `.atlas/model.json` (for everyone who uses the repo), or run
+`git config atlas.turns false` in one clone (add `--global` for every repo). Plugin updates keep the setting. The page
+then shows no turns and still rebuilds when HEAD moves. Turns already recorded stay in `.git` until you delete them:
+`rm .git/atlas/turns.jsonl` and
+`git for-each-ref --format='delete %(refname)' refs/atlas/turns | git update-ref --stdin`.
+
 **From a local clone.** Point Claude Code at the folder instead:
 
 ```
@@ -130,7 +136,7 @@ they call `git` without a shell and read files as text.
 you share it:
 the map, the code *Ask Claude* reads (secret-looking values masked), the diffs, and your prompts on the Claude row. Never
 your local folder path. Leave out the code with `--no-source` or `"source": false`, the diffs with `--no-diffs`, and the
-history with `--no-history`. To publish nothing at all, use `/atlas local` or `"publish": false`.
+history with `--no-history`, and your prompts by turning off turns (`"turns": false`). To publish nothing at all, use `/atlas local` or `"publish": false`.
 
 **Reporting a security problem.** Please don't open a public issue. Use
 [Report a vulnerability](https://github.com/papapitufo/atlas/security/advisories/new) on the Security tab instead.

@@ -5,6 +5,10 @@ update, so raise it with every release (see "Releasing" in the README).
 
 ## Unreleased
 
+- **Turning off the Claude row** (#37). Set `"turns": false` in `.atlas/model.json` (shared with the repo) or run
+  `git config atlas.turns false` (one clone, or `--global`) and the hook stops keeping snapshots and prompts. The page
+  shows no turns. Plugin updates keep the setting.
+
 - **Fix:** a turn that changed a file without changing its size, in the same second as the last commit or `git add`,
   is recorded again. It could be dropped when the turn ended in a later second (#29).
 

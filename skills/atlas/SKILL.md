@@ -85,7 +85,8 @@ cloned repo that ships its own model stays untouched until then): a snapshot of 
 stops, kept as git trees under `refs/atlas/turns/`, with the prompt in `.git/atlas/turns.jsonl` (inside `.git`, so
 never committed or pushed). The build shows them as a second, purple row above the commits, and the hook rebuilds the
 page after any turn that changed files or moved HEAD. Turns that changed nothing are skipped. Publishing still only
-happens when `/atlas` runs. In Pi, the package's extension (`extensions/atlas.ts`) runs the same hook, and the skill
+happens when `/atlas` runs. `"turns": false` in the model, or `git config atlas.turns false` in a clone, turns
+recording off: the hook keeps no snapshot or prompt, and the page shows no turns. In Pi, the package's extension (`extensions/atlas.ts`) runs the same hook, and the skill
 is `/skill:atlas`. In OpenCode, the plugin (`extensions/opencode.ts`, linked into `~/.config/opencode/plugins/`)
 runs the same hook, and this skill is loaded by name from `~/.config/opencode/skills/`.
 
