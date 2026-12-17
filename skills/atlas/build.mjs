@@ -754,9 +754,11 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   commits.reverse(); // oldest first, left to right
   // Claude turns, recorded by the plugin's hook: each is a pair of working-tree snapshots kept under refs/atlas/turns/.
   // The log lives inside .git (never committed), since it holds what the person asked.
+  // Turned off ("turns": false in the model, or `git config atlas.turns false`): turns already recorded aren't shown.
+  const turnsOff = model.turns === false || git(["config", "--type=bool", "atlas.turns"])?.toString().trim() === "false";
   const turns = [];
   const turnLog = path.resolve(repo, git(["rev-parse", "--git-path", "atlas/turns.jsonl"])?.toString().trim() || ".git/atlas/turns.jsonl");
-  if (fs.existsSync(turnLog)) {
+  if (!turnsOff && fs.existsSync(turnLog)) {
     const sinceT = since ? Date.parse(since) : 0;
     const recs = fs.readFileSync(turnLog, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } })
       .filter((r) => r && r.a && r.b && Date.parse(r.t) >= sinceT).slice(-(+(argVal("--turns") || 200)));

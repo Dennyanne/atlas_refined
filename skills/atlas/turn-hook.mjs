@@ -7,6 +7,7 @@
 // Snapshots are git trees written through a private index, so the real index, branch and stash are untouched,
 // and edits made any way (Edit, Write, Bash, moves) are caught. Only repos with .atlas/model.json are recorded, and
 // only once /atlas (build.mjs) has run in this clone: it leaves .git/atlas/enabled, which cloning never copies.
+// "turns": false in the model, or `git config atlas.turns false`, turns recording off.
 // Prints nothing (UserPromptSubmit output would reach Claude) and always exits 0.
 import fs from "node:fs";
 import path from "node:path";
@@ -32,6 +33,15 @@ function main() {
   const dir = path.join(gdir, "atlas"); if (!fs.existsSync(path.join(dir, "enabled"))) return;
   const sid = String(j.session_id || "session").replace(/[^\w-]/g, "").slice(0, 64) || "session";
   const stateF = path.join(dir, `turn-${sid}.json`);
+  // Recording can be turned off: "turns": false in the model (for everyone using the repo), or
+  // `git config atlas.turns false` (this clone; with --global, every repo). Then no snapshot or prompt is kept, and the
+  // hook only rebuilds the page when HEAD moves.
+  let off = git(["config", "--type=bool", "atlas.turns"]) === "false";
+  try { off ||= JSON.parse(fs.readFileSync(model, "utf8")).turns === false; } catch {}
+  const rebuild = () => {
+    const build = path.join(path.dirname(fileURLToPath(import.meta.url)), "build.mjs");
+    spawn(process.execPath, [build, model], { cwd: top, detached: true, stdio: "ignore", env: { ...process.env, ATLAS_HOOK: "1" } }).unref();
+  };
 
   const snapshot = () => {
     const idx = path.join(dir, `index-${sid}`);
@@ -52,6 +62,7 @@ function main() {
   const head = () => git(["rev-parse", "-q", "--verify", "HEAD"]) || "";
 
   if (ev === "start") {
+    if (off) { fs.writeFileSync(stateF, JSON.stringify({ head: head() })); return; }
     const a = snapshot(); if (!a) return;
     const prompt = String(j.prompt || "").replace(/\s+/g, " ").trim().slice(0, 500);
     // Who made the turn: Claude Code sends no name; other hosts (the Pi extension) pass "agent".
@@ -61,6 +72,11 @@ function main() {
   }
   if (ev !== "stop") return;
   let st; try { st = JSON.parse(fs.readFileSync(stateF, "utf8")); } catch { return; }
+  if (off || !st.a) { // off now, or it was off when the prompt was sent
+    const h = head(); if (h !== st.head) rebuild();
+    fs.writeFileSync(stateF, JSON.stringify({ head: h }));
+    return;
+  }
   const b = snapshot(); if (!b) return;
   const h = head();
   const changed = b !== st.a;
@@ -70,10 +86,7 @@ function main() {
     git(["update-ref", `refs/atlas/turns/${id}/b`, b]);
     fs.appendFileSync(path.join(dir, "turns.jsonl"), JSON.stringify({ id, session: sid, t: new Date().toISOString(), started: st.started, prompt: st.prompt, ...(st.agent ? { agent: st.agent } : {}), a: st.a, b }) + "\n");
   }
-  if (changed || h !== st.head) {
-    const build = path.join(path.dirname(fileURLToPath(import.meta.url)), "build.mjs");
-    spawn(process.execPath, [build, model], { cwd: top, detached: true, stdio: "ignore", env: { ...process.env, ATLAS_HOOK: "1" } }).unref();
-  }
+  if (changed || h !== st.head) rebuild();
   // a turn that continues (another Stop for the same prompt) counts from here
   fs.writeFileSync(stateF, JSON.stringify({ ...st, a: b, head: h }));
 }
