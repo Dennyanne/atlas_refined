@@ -11,7 +11,7 @@ box in place, arrows attach to the deepest open box, and arrows leaving an open 
 its border. Hovering shows one line. Your job is the **meaning**. The builder works out the **facts**.
 
 Files in this skill's folder (the base directory shown when this skill loads):
-- `build.mjs`: scans the repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, and Apex classes/triggers and Lightning Web
+- `build.mjs`: scans the repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, PHP, and Apex classes/triggers and Lightning Web
   Components for Salesforce DX), places every file in your groups, derives arrows
   from real imports, detects outside services, and writes `atlas.html` + `index.json` beside the model.
 - `viewer.html`: the page. **Don't restyle or edit it** for a single repo.
@@ -165,6 +165,14 @@ across workspace crates too (`pub use x::*` is followed). `mod` lines make no ar
 code writes them, with underscores: `"packages": ["aws_sdk_*", "reqwest"]`. With `"tables": true`, a SeaORM entity
 links to its `table_name`, and SQL in a string (`FROM orders`) links to that table. Not read: `#[path]`, modules made
 by macros, and a `[lib]` or `[[bin]]` with its own name or path. Good `exclude` entries: `"**/benches/**"`.
+
+**PHP:** classes, interfaces, traits and enums are found by the name they declare, so PSR-4, classmaps and WordPress's
+`class-foo.php` all resolve without `composer.json`. A file links to the ones it names: on `use` lines, by bare name inside
+its own namespace, relative to an imported namespace (`Models\Order`), and fully qualified (`\App\Models\Order`).
+`require` / `include` of a path in a string links to that file, looked up beside the including file and then in the folders
+above it. Outside classes are named as the code writes them, backslashes doubled in JSON: `"packages": ["Stripe\\**", "WP_*"]`.
+`vendor/` is always skipped. Not read: `use function` / `use const`, class names built at run time (`new $class`), and
+tables created in PHP strings. Templates rendered by path without `include` need a `links` entry.
 
 **Salesforce DX:** each package directory in `sfdx-project.json` (`force-app`, `2gp-packages/<name>`, …) is one
 Apex namespace. A class links to the classes in its own namespace whose names it uses. LWC `c/…` and
