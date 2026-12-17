@@ -53,3 +53,22 @@ test("a same-size edit made in the same second as the last commit is recorded wh
   assert.equal(git(dir, "status", "--porcelain", "--", "a.js"), " M a.js\n");
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("a repo that ignores the whole .atlas folder still records turns", () => {
+  const dir = repo();
+  fs.writeFileSync(path.join(dir, ".gitignore"), ".atlas/\n");
+  fs.writeFileSync(path.join(dir, "a.js"), "export const a = 1;\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "first");
+  hook(dir, "start", "grow a");
+  fs.writeFileSync(path.join(dir, "a.js"), "export const a = 1;\nexport const b = 2;\n");
+  hook(dir, "stop");
+
+  const f = path.join(dir, ".git", "atlas", "turns.jsonl");
+  const lines = fs.existsSync(f) ? fs.readFileSync(f, "utf8").trim().split("\n").filter(Boolean) : [];
+  assert.equal(lines.length, 1, "the turn is recorded");
+  const t = JSON.parse(lines[0]);
+  assert.match(git(dir, "diff", "--stat", t.a, t.b), /a\.js/);
+  assert.doesNotMatch(git(dir, "ls-tree", "-r", "--name-only", t.b), /^\.atlas\//m);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
