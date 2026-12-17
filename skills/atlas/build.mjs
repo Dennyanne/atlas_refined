@@ -77,7 +77,7 @@ for (const f of files) {
 }
 
 // 3. Imports, per language. Each returns { local: [file], external: [package-ish name] }.
-// JS/TS: relative paths, then the "paths" aliases and "baseUrl" of the file's nearest tsconfig.json and the configs
+// JS/TS: relative paths, then the "paths" aliases and "baseUrl" of the file's nearest tsconfig.json (or jsconfig.json) and the configs
 // it extends, so each app in a monorepo resolves through its own (default "@/" -> repo root), then workspace packages.
 // An alias key ending in "*" matches a prefix, any other key only itself; the longest key wins.
 // Comments are stripped outside strings only: path keys such as "@app/*" hold "/*".
@@ -95,10 +95,11 @@ function tsOptions(rel, seen = new Set()) {
   return o;
 }
 const DEFAULT_ALIAS = { key: "@/", wild: true, pre: "", post: "" };
-const tsconfigs = new Map(); // folder -> { aliases, baseUrl } of its nearest tsconfig.json
+const tsconfigs = new Map(); // folder -> { aliases, baseUrl } of its nearest tsconfig.json or jsconfig.json
 function tsconfigFor(dir) {
   if (tsconfigs.has(dir)) return tsconfigs.get(dir);
-  const o = tsOptions(path.posix.join(dir, "tsconfig.json"));
+  // A JavaScript project keeps the same options in jsconfig.json; where a folder has both, tsconfig.json is the one read, as tsc does.
+  const o = tsOptions(path.posix.join(dir, "tsconfig.json")) ?? tsOptions(path.posix.join(dir, "jsconfig.json"));
   let cfg;
   if (!o) cfg = dir === "." ? { aliases: [DEFAULT_ALIAS], baseUrl: null } : tsconfigFor(path.posix.dirname(dir));
   else {
