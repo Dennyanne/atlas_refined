@@ -168,9 +168,11 @@ by macros, and a `[lib]` or `[[bin]]` with its own name or path. Good `exclude` 
 
 **PHP:** classes, interfaces, traits and enums are found by the name they declare, so PSR-4, classmaps and WordPress's
 `class-foo.php` all resolve without `composer.json`. A file links to the ones it names: on `use` lines, by bare name inside
-its own namespace, relative to an imported namespace (`Models\Order`), and fully qualified (`\App\Models\Order`).
+its own namespace, relative to an imported namespace (`Models\Order`), and fully qualified (`\App\Models\Order`). Case
+is ignored, as PHP does, and a file with several `namespace` blocks is read block by block.
 `require` / `include` of a path in a string links to that file, looked up beside the including file and then in the folders
 above it. Outside classes are named as the code writes them, backslashes doubled in JSON: `"packages": ["Stripe\\**", "WP_*"]`.
+A bare name (`new WP_Error()`, `extends WC_Payment_Gateway`, `WC_Order $order`) counts where the code can only mean a class.
 `vendor/` is always skipped. Not read: `use function` / `use const`, class names built at run time (`new $class`), and
 tables created in PHP strings. Templates rendered by path without `include` need a `links` entry.
 

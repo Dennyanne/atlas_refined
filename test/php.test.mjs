@@ -144,3 +144,110 @@ test("classes without a namespace, require and include, and templates with HTML"
   has(edges, "templates/form.php -> includes/class-wc-gateway.php");
   assert.equal(edges.size, 6, [...edges].join(", "));
 });
+
+const outside = (id, ...packages) => ({ id, kind: "external", name: id, detect: { packages } });
+const outsideOf = (...children) => ({ children: [{ id: "outside", kind: "outside", name: "Outside", children }] });
+
+test("an outside class is found without a leading backslash, where the code can only mean a class", () => {
+  const { edges, log } = atlas({
+    "new.php": php("$e = new WP_Error( 'x' );"),
+    "extends.php": php("class Gateway extends WC_Payment_Gateway {}"),
+    "implements.php": php("class Both implements Countable, WC_Logger_Interface {}"),
+    "instanceof.php": php("$ok = $e ? $e instanceof WP_Error : false;"),
+    "static.php": php("WC_Admin_Settings::save();"),
+    "typed.php": php("function total( ?WC_Order $order, int $n = 1 ) {}"),
+    "returned.php": php("function order( $id ): ?WC_Order { return null; }"),
+    "declared.php": php("interface Orders { public function get( array $ids = array() ): WC_Order; }"),
+    "caught.php": php("try { run(); } catch ( LogicException | WC_Data_Exception $e ) {}"),
+    "namespaced.php": php("namespace Acme;", "$e = new WP_Error( 'x' );"),
+    // Constants, functions, variables and keywords are not classes.
+    "nothing.php": php("if ( WP_DEBUG && WP_Filesystem() ) { echo $WP_Error; return ready() ? mode() : WC_VERSION; }", "function WC_Boot() { static $n; return self::class; }", "const WC_MODE = 'live';"),
+  }, outsideOf(outside("wp", "WP_*"), outside("wc", "WC_*"), outside("words", "self", "static", "int", "echo", "return")));
+  for (const f of ["new", "instanceof", "namespaced"]) has(edges, `${f}.php -> wp`);
+  for (const f of ["extends", "implements", "static", "typed", "returned", "declared", "caught"]) has(edges, `${f}.php -> wc`);
+  assert.equal(edges.size, 10, [...edges].join(", "));
+  assert.match(log, /"words" is never used/);
+  assert.doesNotMatch(log, /"w[pc]" is never used/);
+});
+
+test("class names ignore case, but a constant in capitals is not the class", () => {
+  const { edges } = atlas({
+    "helper.php": php("class Shop_Helper {}"),
+    "page.php": php("$h = new shop_helper();"),
+    "src/Order.php": php("namespace App\\Models;", "class Order {}"),
+    "src/Cart.php": php("NAMESPACE App;", "Use App\\models\\order;", "Class Cart {}"),
+    "src/Report.php": php("namespace App;", "use App\\Models as Data;", "class Report { function run( data\\ORDER $o ) {} }"),
+    "src/Kinds.php": php("namespace App\\Models;", "const ORDER = 'order';", "enum Kind { case Order; }", "return [ ORDER => 1 ];"),
+    "src/wp.php": php("$e = new wp_error();"),
+  }, outsideOf(outside("wp", "wp_error"))); // an outside class keeps the spelling of the code
+  has(edges, "page.php -> helper.php");
+  has(edges, "src/Cart.php -> src/Order.php");
+  has(edges, "src/Report.php -> src/Order.php");
+  has(edges, "src/wp.php -> wp");
+  assert.equal(edges.size, 4, [...edges].join(", "));
+});
+
+test("a function, method, call or named argument with a class's name is not that class", () => {
+  const { edges } = atlas({
+    "src/Tool.php": php("namespace App\\Lib;", "class Tool {}"),
+    "src/Method.php": php("namespace App\\Lib;", "class Fmt { public function Tool() {} public function &tool2() {} }"),
+    "src/Call.php": php("namespace App\\Lib;", "Tool(); \\App\\Lib\\Tool( 1 );"),
+    "src/Named.php": php("namespace App\\Lib;", "run( Tool: 1 );"),
+    "src/Made.php": php("namespace App\\Lib;", "$t = $x ? new Tool( 1 ) : null;"),
+    "src/Ternary.php": php("namespace App\\Lib;", "$t = $x ? $x instanceof Tool : Tool::make();"),
+    "src/Attribute.php": php("namespace App\\Lib;", "#[Other( [ 1, 2 ] ), Tool( 'x' )]", "class Marked {}"),
+    "src/AfterAttribute.php": php("namespace App\\Lib;", "#[Other( Tool( 1 ) )]", "function marked() { Tool( 1 ); }"),
+  });
+  assert.deepEqual([...edges].sort(), ["src/Attribute.php -> src/Tool.php", "src/Made.php -> src/Tool.php", "src/Ternary.php -> src/Tool.php"]);
+});
+
+test("each namespace block has its own name, imports and classes", () => {
+  const lib = {
+    "lib/Tool.php": php("namespace App\\Lib;", "class Tool {}"),
+    "lib/Other.php": php("namespace App\\Lib;", "class Other {}"),
+    "useA.php": php("new \\App\\One\\A();"),
+    "useB.php": php("new \\App\\Two\\B();"),
+    "notB.php": php("new \\App\\One\\B();"),
+    "useC.php": php("new C();"),
+  };
+  const braced = atlas({ ...lib, "both.php": php(
+    "namespace App\\One { use App\\Lib\\Tool; class A { function a() { new Tool(); } } }",
+    "namespace App\\Two { use App\\Lib\\Other; class B { function b() { return new Other(); } } }",
+    "namespace { class C { function c() { return new namespace\\Missing(); } } }",
+  ) });
+  const plain = atlas({ ...lib, "both.php": php("namespace App\\One;", "use App\\Lib\\Tool;", "class A {}", "namespace App\\Two;", "use App\\Lib\\Other as Tool;", "class B extends Tool {}") });
+  for (const { edges } of [braced, plain]) for (const e of ["both.php -> lib/Tool.php", "both.php -> lib/Other.php", "useA.php -> both.php", "useB.php -> both.php"]) has(edges, e);
+  has(braced.edges, "useC.php -> both.php");
+  assert.equal(braced.edges.size, 5, [...braced.edges].join(", "));
+  assert.equal(plain.edges.size, 4, [...plain.edges].join(", "));
+});
+
+test("an open tag in capitals is still PHP", () => {
+  const { edges, summary } = atlas({
+    "a.php": "<?PHP\n/** Charges the card on file. */\nclass A extends B {}\n",
+    "b.php": "<p>It's here</p>\n<?PHP class B {} ?>\n<p>Don't</p>\n<?Php new C();\n",
+    "c.php": php("class C {}"),
+  });
+  assert.deepEqual([...edges].sort(), ["a.php -> b.php", "b.php -> c.php"]);
+  assert.equal(summary["a.php"], "Charges the card on file.");
+});
+
+test("the direct-access guard never shows up in a summary", () => {
+  const guards = [
+    "defined( 'ABSPATH' ) || exit; // Exit if accessed directly.",
+    "defined( 'ABSPATH' ) || exit; # Exit if accessed directly.",
+    "defined( 'ABSPATH' ) || exit; /* Exit if accessed directly. */",
+    "if ( ! defined( 'ABSPATH' ) ) exit;",
+    "if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly.",
+    "if ( ! defined( 'ABSPATH' ) )\n\tdie( 'No direct access.' );",
+    "if ( ! defined( 'ABSPATH' ) ) {\n\texit; // Exit if accessed directly.\n}",
+    "if ( ! defined( 'ABSPATH' ) ) { exit; } // Exit if accessed directly.",
+    "// Exit if accessed directly.\nif ( ! defined( 'ABSPATH' ) ) {\n\texit;\n}",
+    "! defined( 'ABSPATH' ) && exit;",
+  ];
+  const { summary } = atlas(Object.fromEntries(guards.map((g, i) => [`g${i}.php`, php(g, "", "/** Sends the order emails. */", "class Mail {}")])));
+  guards.forEach((g, i) => assert.equal(summary[`g${i}.php`], "Sends the order emails.", g));
+  const { summary: bare } = atlas({ "a.php": php(guards[0], "run();"), "b.php": php("// Loads the order emails at boot.", guards[3], "run();") });
+  assert.equal(bare["a.php"], "");
+  assert.equal(bare["b.php"], "Loads the order emails at boot."); // a real comment above the guard stays
+});
