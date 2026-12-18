@@ -1,0 +1,40 @@
+# Keeps the README's contributors section current: everyone whose pull request was merged, with their PRs.
+# It never checks out or runs a pull request's code: it reads the list of merged PRs through the API and runs
+# scripts/contributors.mjs from main, so the write token is safe here (unlike in test.yml).
+# A merge made with GITHUB_TOKEN (by a workflow) raises no event, so a weekly run catches those.
+name: contributors
+on:
+  pull_request_target:
+    types: [closed]
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: read
+concurrency:
+  group: contributors
+  cancel-in-progress: false
+jobs:
+  readme:
+    if: github.event_name != 'pull_request_target' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Write the contributors section
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr list --repo "$GITHUB_REPOSITORY" --state merged --limit 1000 --json number,title,author,mergedAt | node scripts/contributors.mjs README.md
+      - name: Commit it if it changed
+        run: |
+          git diff --quiet README.md && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "README: update contributors" -- README.md
+          git push origin HEAD:main
