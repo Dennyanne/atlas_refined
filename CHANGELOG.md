@@ -5,6 +5,12 @@ update, so raise it with every release (see "Releasing" in the README).
 
 ## Unreleased
 
+- **Elixir.** Arrows from `alias`, `import`, `use`, `require`, `%Struct{}` and `Mod.fun()`, matched to each
+  `defmodule` (nested modules included), with names in strings, docs, comments and `quote` blocks skipped. HEEx
+  remote components count, and templates expand names through the aliases of the module that renders them. Ecto
+  schemas and migrations become tables (multi-line `create table(...)`, `timestamps()` options, several schemas on
+  one table), and summaries come from `@moduledoc`. (#45, by abhisharma2)
+
 ## 0.7.0 - 2026-12-19
 
 - **`/flow`: one path through the code, step by step.** A second skill follows one real input (a request, a button

@@ -24,14 +24,14 @@ const outArg = args.indexOf("--out");
 const out = outArg > -1 ? path.resolve(args[outArg + 1]) : path.join(modelDir, "atlas.html");
 
 const globRe = (g) => new RegExp("^" + g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/?/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\u0000/g, ".*") + "$");
-const LANG = { ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".java": "jvm", ".kt": "jvm", ".groovy": "jvm", ".cls": "jvm", ".trigger": "jvm", ".py": "py", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".h": "cpp", ".hh": "cpp", ".hpp": "cpp", ".hxx": "cpp", ".ipp": "cpp", ".go": "go", ".rs": "rs", ".php": "php" };
+const LANG = { ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".java": "jvm", ".kt": "jvm", ".groovy": "jvm", ".cls": "jvm", ".trigger": "jvm", ".py": "py", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".h": "cpp", ".hh": "cpp", ".hpp": "cpp", ".hxx": "cpp", ".ipp": "cpp", ".go": "go", ".rs": "rs", ".php": "php", ".ex": "ex", ".exs": "ex", ".heex": "ex" };
 // Salesforce Apex reads like Java. .cls is also LaTeX's class file, so Apex only counts inside classes/ (and triggers/).
 const APEX_DIR = { ".cls": "classes", ".trigger": "triggers" };
 const isApex = (f) => { const d = APEX_DIR[path.extname(f)]; return !!d && f.split("/").slice(0, -1).includes(d); };
 const exts = model.extensions || Object.keys(LANG);
 // Build output is skipped by name only outside git: in a git repo, .gitignore says what is output, so a tracked
 // scripts/build/ stays on the map. Third-party folders are skipped by name either way.
-const OUTPUT = ["dist", "build", "target", "out", ".next", "coverage", "__pycache__"];
+const OUTPUT = ["dist", "build", "target", "out", ".next", "coverage", "__pycache__", "_build", "deps"];
 const THIRD_PARTY = ["node_modules", "venv", ".venv", "site-packages", "vendor", "Pods", ".gradle", "testdata"];
 const exclude = (model.exclude || []).map(globRe);
 
@@ -514,7 +514,128 @@ function phpImports(f, text) {
   local.delete(f);
   return { local: [...local], external: [...external] };
 }
-const importsOf = { js: jsImports, jvm: jvmImports, py: pyImports, cpp: cppImports, go: goImports, rs: rsImports, php: phpImports };
+// Elixir: a module is named by its defmodule, not its path. Every module name in the code (alias, import, use,
+// %Struct{}, Mod.fun) is expanded through the file's aliases and links to the file that defines it, the longest
+// known prefix winning (never a bare root like `MyApp` unless the code names it). Strings, comments and docs are
+// skipped. In HEEx (.heex files and ~H) only remote component tags (<MyAppWeb.Nav.bar>) and {…} / <%= %> code count;
+// a module links to its colocated foo.html.heex and to the templates its embed_templates names.
+// Not read: modules made by macros, aliases inside quote, and <.local> components (they come in through `use`).
+const exMods = new Map(), exRoots = new Set();
+const exModRe = /^([ \t]*)defmodule\s+([A-Z]\w*(?:\.[A-Z]\w*)*)/gm;
+// A nested module lives under the module open around it, found by indent as `mix format` writes it. Strings, docs,
+// comments and `quote do` bodies are blanked first (same length, so positions still match the text): a @moduledoc
+// that shows `defmodule App.Repo` defines nothing.
+const exModsIn = (text) => {
+  const out = [], open = [];
+  for (const m of exNoQuote(exStrip(text, true)).matchAll(exModRe)) {
+    while (open.length && open.at(-1).indent >= m[1].length) open.pop();
+    const top = open.at(-1)?.name, name = top && !m[2].startsWith(top + ".") ? `${top}.${m[2]}` : m[2];
+    open.push({ indent: m[1].length, name }); out.push({ name, at: m.index });
+  }
+  return out;
+};
+function exNoQuote(code) { // `quote do … end` blanked, line by line, up to the `end` at the same indent
+  let skip = null;
+  return code.split("\n").map((l) => {
+    const indent = l.match(/^\s*/)[0];
+    if (skip !== null) {
+      if (indent === skip && /^end\b/.test(l.trim())) { skip = null; return " ".repeat(l.length); }
+      if (!l.trim() || indent.length > skip.length) return " ".repeat(l.length);
+      skip = null;
+    }
+    if (/\bquote\b[^\n]*\bdo\s*$/.test(l)) skip = indent;
+    return l;
+  }).join("\n");
+}
+function exSkip(text, i, close, interp) { // from just inside a string to just past its close
+  while (i < text.length) {
+    if (text[i] === "\\") { i += 2; continue; }
+    if (text.startsWith(close, i)) return i + close.length;
+    if (interp && text[i] === "#" && text[i + 1] === "{") { i = exCodeEnd(text, i + 2); continue; }
+    i++;
+  }
+  return -1;
+}
+function exCodeEnd(text, i) { // just past the } that closes #{… or {…, skipping strings inside
+  for (let d = 1; i < text.length; i++) {
+    if (text[i] === '"') { const tri = text.startsWith('"""', i), e = exSkip(text, i + (tri ? 3 : 1), tri ? '"""' : '"', true); if (e < 0) return text.length; i = e - 1; continue; }
+    if (text[i] === "{") d++; else if (text[i] === "}" && --d === 0) return i + 1;
+  }
+  return text.length;
+}
+const EX_CLOSE = { "(": ")", "[": "]", "{": "}", "<": ">" };
+for (const f of files) if (langOf(f) === "ex" && !f.endsWith(".heex"))
+  for (const { name } of exModsIn(src.get(f))) { if (!exMods.has(name)) exMods.set(name, f); exRoots.add(name.split(".")[0]); }
+// With keep, everything blanked turns into spaces (newlines kept), so the result lines up with the text.
+function blank(s) { return s.replace(/[^\n]/g, " "); }
+function exStrip(text, keep = false) { // the code with strings, sigils and comments blanked; ~H bodies reduced to the code they hold
+  let out = "";
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (c === "#") { const e = text.indexOf("\n", i), j = e < 0 ? text.length : e; if (keep) out += blank(text.slice(i, j)); i = j; continue; }
+    if (c === "?" && !/\w/.test(text[i - 1] || "")) { const j = Math.min(text.length, i + (text[i + 1] === "\\" ? 3 : 2)); out += keep ? blank(text.slice(i, j)) : " "; i = j; continue; } // ?a, ?"
+    const sig = c === "~" && text.slice(i + 1).match(/^([a-z]|[A-Z][A-Z0-9]*)/);
+    if (sig && !/^["'\/|(\[{<]$/.test(text[i + 1 + sig[1].length] || "")) { out += c; i++; continue; } // ~~~x, or ~ at the end: not a sigil
+    if (sig || c === '"' || c === "'") {
+      const at = sig ? i + 1 + sig[1].length : i, q = text[at];
+      const tri = text.startsWith(q.repeat(3), at), close = tri ? q.repeat(3) : EX_CLOSE[q] || q;
+      const interp = !sig || /^[a-z]/.test(sig[1]), end = exSkip(text, at + close.length, close, interp);
+      if (end < 0) { out += c; i++; continue; }
+      if (keep) { let j = end; while (/[a-zA-Z]/.test(text[j] || "")) j++; out += blank(text.slice(i, j)); i = j; continue; }
+      const body = text.slice(at + close.length, end - close.length);
+      if (sig && sig[1] === "H") out += ` ${heexCode(body)} `;
+      else { out += ' "" '; if (interp) for (let j = body.indexOf("#{"); j >= 0; j = body.indexOf("#{", j)) { const e = exCodeEnd(body, j + 2); out += ` ${exStrip(body.slice(j + 2, e - 1))} `; j = e; } }
+      for (i = end; /[a-zA-Z]/.test(text[i] || ""); ) i++; // sigil modifiers
+      continue;
+    }
+    out += c; i++;
+  }
+  return out;
+}
+function heexCode(body) {
+  body = body.replace(/<%!--[\s\S]*?--%>|<!--[\s\S]*?-->/g, "");
+  const parts = [...body.matchAll(/<\/?([A-Z]\w*(?:\.[A-Z]\w*)*)\.[a-z_]\w*/g)].map((m) => m[1]);
+  for (const m of body.matchAll(/<%=?([\s\S]*?)%>/g)) parts.push(exStrip(m[1]));
+  for (let i = body.indexOf("{"); i >= 0; i = body.indexOf("{", i)) { const e = exCodeEnd(body, i + 1); parts.push(exStrip(body.slice(i + 1, e - 1))); i = e; }
+  return parts.join(" ");
+}
+function exScope(code) { // the module a file defines first, and a function that expands its aliases
+  const me = (code.match(/\bdefmodule\s+([A-Z][\w.]*)/) || [])[1] || "", aliases = new Map();
+  const expand = (name) => { const [h, ...rest] = name.split("."); return [h === "__MODULE__" ? me : aliases.get(h) || h, ...rest].join("."); };
+  for (const m of code.matchAll(/\balias\(?\s*((?:__MODULE__|[A-Z]\w*)(?:\.[A-Z]\w*)*)(?:\.\{([^}]*)\}|\s*,\s*as:\s*([A-Z]\w*))?/g)) {
+    const base = expand(m[1]);
+    if (m[2]) for (const x of m[2].split(",").map((s) => s.trim()).filter(Boolean)) aliases.set(x.split(".").pop(), `${base}.${x}`);
+    else aliases.set(m[3] || base.split(".").pop(), base);
+  }
+  return { me, expand };
+}
+const exFind = (name) => { // the file of the longest known prefix, never falling back to a bare root
+  const parts = name.split(".");
+  for (let n = parts.length; n >= Math.min(2, parts.length); n--) { const hit = exMods.get(parts.slice(0, n).join(".")); if (hit) return hit; }
+  return null;
+};
+function exTemplatesOf(f, text) { // its colocated foo.html.heex and the templates its embed_templates names
+  const dir = path.posix.dirname(f), twin = f.replace(/\.exs?$/, ".html.heex"), out = fileSet.has(twin) ? [twin] : [];
+  for (const m of text.matchAll(/\bembed_templates\(?\s*"([^"]+)"/g)) {
+    const re = globRe(path.posix.normalize(`${dir}/${m[1]}`));
+    for (const g of files) if (g.endsWith(".heex") && re.test(g.replace(/\.heex$/, "").replace(/\.\w+$/, ""))) out.push(g);
+  }
+  return out;
+}
+const heexHost = new Map(); // template -> the module file that renders it, whose aliases its names go through
+for (const f of files) if (langOf(f) === "ex" && !f.endsWith(".heex")) for (const g of exTemplatesOf(f, src.get(f))) if (!heexHost.has(g)) heexHost.set(g, f);
+function exImports(f, text) {
+  const local = new Set(), external = new Set(), heex = f.endsWith(".heex"), host = heex && heexHost.get(f);
+  const code = heex ? heexCode(text) : exStrip(text), { expand } = exScope(host ? exStrip(src.get(host)) : code);
+  // the A in `alias A.{B, C}` is a prefix, not a use of A
+  for (const m of code.replace(/(?:__MODULE__|[A-Z]\w*)(?:\.[A-Z]\w*)*\.\{/g, "{").matchAll(/(?<![\w.:@])(?:__MODULE__|[A-Z]\w*)(?:\.[A-Z]\w*)*/g)) {
+    const name = expand(m[0]), hit = exFind(name);
+    if (hit) local.add(hit); else if (name !== "__MODULE__") external.add(name.split(".")[0]); // Stripe.Charge is Stripe's even beside a local Stripe.Mock
+  }
+  if (!heex) for (const g of exTemplatesOf(f, text)) local.add(g);
+  return { local: [...local].filter((x) => x !== f), external: [...external] };
+}
+const importsOf = { js: jsImports, jvm: jvmImports, py: pyImports, cpp: cppImports, go: goImports, rs: rsImports, php: phpImports, ex: exImports };
 const scanImports = (f, text) => importsOf[langOf(f)]?.(f, text) ?? { local: [], external: [] };
 
 // 3b. Tables: read from Drizzle (pgTable/mysqlTable/sqliteTable), JPA @Entity classes, SQL CREATE TABLE and Prisma models.
@@ -540,7 +661,15 @@ function block(text, open) { // the text between the bracket at `open` and its m
   return "";
 }
 const tables = new Map();
-const addTable = (t) => { if (!tables.has(t.name)) tables.set(t.name, t); else { const o = tables.get(t.name); for (const c of t.columns) if (!o.columns.some((x) => x.n === c.n)) o.columns.push(c); o.refs.push(...t.refs); } };
+// Ecto tables keep every schema file that maps them (App.User and App.Admin.UserView can both be `schema "users"`).
+const addTable = (t) => {
+  if (t.ecto) t.exFiles = new Set([t.file]);
+  if (!tables.has(t.name)) return tables.set(t.name, t);
+  const o = tables.get(t.name);
+  for (const c of t.columns) if (!o.columns.some((x) => x.n === c.n)) o.columns.push(c);
+  o.refs.push(...t.refs);
+  if (t.ecto) { o.ecto = true; (o.exFiles ||= new Set()).add(t.file); if (t.sym) (o.alsoSyms ||= []).push(t.sym); }
+};
 for (const f of files) {
   const text = src.get(f);
   if (langOf(f) === "js") for (const m of text.matchAll(/export\s+const\s+(\w+)\s*=\s*(?:pg|mysql|sqlite)Table\(\s*["'`](\w+)["'`]\s*,\s*\{/g)) {
@@ -577,7 +706,90 @@ for (const f of files) {
     }
     addTable({ name, columns: cols, refs, file: f, sym: cls, entity: true });
   }
+  if (langOf(f) === "ex" && !f.endsWith(".heex") && /^\s*schema\s*\(?\s*"/m.test(text)) ectoSchemas(f, text);
 }
+// timestamps(inserted_at: :created_at, updated_at: false, type: :utc_datetime) -> its columns
+function exStamps(t) {
+  const type = (t.match(/\btype:\s*:(\w+)/) || [, "naive_datetime"])[1], out = [];
+  for (const k of ["inserted_at", "updated_at"]) {
+    const v = (t.match(new RegExp(`\\b${k}:\\s*(false|:\\w+|"\\w+")`)) || [])[1];
+    if (v !== "false") out.push({ n: v ? v.replace(/[":]/g, "") : k, t: type, k: "" });
+  }
+  return out;
+}
+// Ecto: `schema "t" do` blocks (fields, belongs_to, timestamps, embeds) in the module that holds them. Blocks end
+// at the `end` with the same indent, as `mix format` writes them.
+function ectoSchemas(f, text) {
+  const lines = text.split("\n"), mods = exModsIn(text), { expand } = exScope(exStrip(text));
+  let at = 0;
+  for (const [i, line] of lines.entries()) {
+    const m = line.match(/^(\s*)schema\s*\(?\s*"(\w+)"/);
+    if (m) {
+      const sym = mods.filter((x) => x.at <= at).pop()?.name, head = text.slice(mods.filter((x) => x.at <= at).pop()?.at || 0, at);
+      const pk = head.match(/@primary_key\s+(false|\{\s*:(\w+)\s*,\s*:?([\w.]+))/);
+      const cols = pk?.[1] === "false" ? [] : [{ n: pk?.[2] || "id", t: pk?.[3] || "id", k: "pk" }], refs = [];
+      for (const raw of lines.slice(i + 1)) {
+        if (new RegExp(`^${m[1]}end\\b`).test(raw)) break;
+        const t = raw.trim(), opt = (k) => (t.match(new RegExp(`\\b${k}:\\s*:?(\\w+)`)) || [])[1];
+        let c;
+        if ((c = t.match(/^field\(?\s*:(\w+)\s*(?:,\s*(\{[^}]*\}|[:\w.]+))?/)) && opt("virtual") !== "true")
+          cols.push({ n: opt("source") || c[1], t: (c[2] || "string").replace(/^:/, ""), k: c[1] === pk?.[2] || opt("primary_key") === "true" ? "pk" : "" });
+        else if ((c = t.match(/^belongs_to\(?\s*:(\w+)\s*,\s*([A-Z][\w.]*)/))) {
+          refs.push(expand(c[2]));
+          if (opt("define_field") !== "false") cols.push({ n: opt("foreign_key") || `${c[1]}_id`, t: "→ " + c[2].split(".").pop(), k: "fk" });
+        } else if ((c = t.match(/^embeds_(?:one|many)\(?\s*:(\w+)/))) cols.push({ n: c[1], t: "embed", k: "" });
+        else if (/^timestamps\b/.test(t)) cols.push(...exStamps(t));
+      }
+      addTable({ name: m[2], columns: cols, refs, file: f, sym, ecto: true });
+    }
+    at += line.length + 1;
+  }
+}
+// Ecto migrations, replayed in file order: create / alter / drop / rename table, and add / modify / remove columns.
+// `def down` is skipped. Tables that a schema also declares merge into it.
+function ectoMigrations(migs) {
+  const live = new Map(), tab = (s) => (s.match(/table\(\s*(?::"?|")(\w+)/) || [])[1];
+  const open = (name, f) => live.get(name) || live.set(name, { cols: new Map(), refs: new Set(), file: f }).get(name);
+  for (const f of migs) {
+    let cur = null, curIndent = "", skip = null;
+    const lines = src.get(f).split("\n");
+    for (let li = 0; li < lines.length; li++) {
+      const raw = lines[li], indent = raw.match(/^\s*/)[0];
+      let t = raw.trim();
+      if (skip !== null) { if (indent === skip && /^end\b/.test(t)) skip = null; continue; }
+      if (/^def\s+down\b/.test(t)) { if (/\bdo\s*$/.test(t)) skip = indent; continue; }
+      if (cur && indent === curIndent && /^end\b/.test(t)) { cur = null; continue; }
+      let m;
+      if ((m = t.match(/^(create(?:_if_not_exists)?|alter)\s*\(?\s*table\(/))) {
+        // mix format breaks a long call: `create table(:users,` / `primary_key: false` / `) do`
+        while (li + 1 < lines.length && (t.match(/\(/g) || []).length > (t.match(/\)/g) || []).length) t += " " + lines[++li].trim();
+        const name = tab(t); if (!name) continue;
+        const fresh = !live.has(name); cur = open(name, f); curIndent = indent;
+        if (m[1] !== "alter" && fresh && !/primary_key:\s*false/.test(t)) cur.cols.set("id", { n: "id", t: "id", k: "pk" });
+        if (!/\bdo\s*$/.test(t)) cur = null;
+        continue;
+      }
+      if (/^drop(?:_if_exists)?\s*\(?\s*table\(/.test(t)) { live.delete(tab(t)); continue; }
+      if ((m = t.match(/^rename\s*\(?\s*table\(\s*(?::"?|")(\w+)"?\s*\)\s*,\s*to:\s*table\(\s*(?::"?|")(\w+)/))) {
+        if (live.has(m[1])) { live.set(m[2], live.get(m[1])); live.delete(m[1]); for (const x of live.values()) if (x.refs.delete(m[1])) x.refs.add(m[2]); }
+        continue;
+      }
+      if ((m = t.match(/^rename\s*\(?\s*table\(\s*(?::"?|")(\w+)"?\s*\)\s*,\s*:(\w+)\s*,\s*to:\s*:(\w+)/))) {
+        const x = live.get(m[1]), c = x?.cols.get(m[2]); if (c) { x.cols.delete(m[2]); x.cols.set(m[3], { ...c, n: m[3] }); }
+        continue;
+      }
+      if (!cur) continue;
+      if ((m = t.match(/^(add(?:_if_not_exists)?|modify)\(?\s*:(\w+)\s*,\s*(.*)$/))) {
+        const ref = (m[3].match(/^references\(\s*(?::"?|")(\w+)/) || [])[1];
+        if (ref) cur.refs.add(ref);
+        cur.cols.set(m[2], { n: m[2], t: ref ? "→ " + ref : (m[3].match(/^(\{[^}]*\}|:?\w+)/) || [, "?"])[1].replace(/^:/, ""), k: /primary_key:\s*true/.test(m[3]) ? "pk" : ref ? "fk" : "" });
+      } else if ((m = t.match(/^remove(?:_if_exists)?\(?\s*:(\w+)/))) cur.cols.delete(m[1]);
+      else if (/^timestamps\b/.test(t)) for (const c of exStamps(t)) cur.cols.set(c.n, c);
+    }
+  }
+  for (const [name, x] of live) addTable({ name, columns: [...x.cols.values()], refs: [...x.refs], file: x.file });
+}
+ectoMigrations(files.filter((f) => f.endsWith(".exs") && /^\s*use\s+Ecto\.Migration\b/m.test(src.get(f))).sort((a, b) => path.basename(a).localeCompare(path.basename(b))));
 // SQL migrations and Prisma schemas live outside the code files.
 const schemaFiles = repoFiles.filter((f) => /\.(sql|prisma)$/.test(f));
 // SQL CREATE TABLE: in .sql files, and in strings inside JS and Python code (node:sqlite, sqlite3, raw drivers).
@@ -609,7 +821,7 @@ for (const f of schemaFiles.sort()) {
   }
 }
 // refs can name a table, a Drizzle variable or a JPA/Prisma class: normalise to table names
-const bySym = new Map([...tables.values()].filter((t) => t.sym).map((t) => [t.sym, t.name]));
+const bySym = new Map([...tables.values()].flatMap((t) => [t.sym, ...(t.alsoSyms || [])].filter(Boolean).map((s) => [s, t.name])));
 for (const t of tables.values()) t.refs = [...new Set(t.refs.map((r) => (tables.has(r) ? r : bySym.get(r))).filter((r) => r && r !== t.name))];
 
 // 4. A file's own summary: its opening comment or docstring, first sentence.
@@ -638,6 +850,10 @@ function summaryOf(f, text) {
   // PHP: the description sits on the class, below the open tag, declare(), namespace and use lines, attributes and the
   // "direct access" guard WordPress files start with.
   else if (langOf(f) === "php") body = body.replace(/^#![^\n]*\n/, "").replace(/^\s*<\?php\b/i, "").replace(PHP_ATTR, "").replace(PHP_GUARD, "").replace(/^\s*declare\s*\([^)]*\)\s*;|^\s*(namespace|use)\s[^;{]*(\{[^}]*\})?\s*;/gm, "");
+  else if (langOf(f) === "ex") { // the @moduledoc, else the comments above or just inside the first defmodule
+    const d = text.match(/@moduledoc\s+~?[sS]?("""[\s\S]*?"""|"(?:\\.|[^"\\])*")/);
+    body = d ? (d[1].startsWith('"""') ? d[1] : `"""${d[1].slice(1, -1)}"""`) : f.endsWith(".heex") ? "" : body.replace(/^\s*defmodule[^\n]*\n/, "");
+  }
   else body = body.replace(/^\s*(package|import|from)\s[^\n]*$/gm, "").replace(/^#![^\n]*$/m, "");
   // A PHP docblock often opens with a line that only repeats the declaration ("Class OrderSync"): not a summary.
   const label = langOf(f) === "php" ? /^(?:(?:abstract|final)\s+)?(?:class|interface|trait|enum)\s+[\w\\]+\.?$/i : null;
@@ -722,7 +938,15 @@ for (const f of files) {
     }
     for (const m of text.matchAll(/\.from\(\s*["'](\w+)["']\s*\)/g)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "SQL");
   }
-  if (langOf(f) === "js" || langOf(f) === "py") // raw SQL in strings: SELECT … FROM t, INSERT INTO t, UPDATE t, JOIN t
+  if (langOf(f) === "ex") { // Ecto: the schema module maps its table, code that names the module uses it
+    const ex = new Set(scanImports(f, text).local);
+    for (const t of tables.values()) if (t.ecto) {
+      const mine = t.exFiles.has(f);
+      if (mine || [...t.exFiles].some((x) => ex.has(x))) addEdge(fid(f), tid(t.name), mine ? "maps" : "Ecto");
+    }
+    for (const m of text.matchAll(/\bfrom\(?\s*\w+\s+in\s+"(\w+)"/g)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "Ecto");
+  }
+  if (langOf(f) === "js" || langOf(f) === "py" || langOf(f) === "ex") // raw SQL in strings: SELECT … FROM t, INSERT INTO t, UPDATE t, JOIN t
     for (const m of text.matchAll(/\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+["`]?(\w+)/g)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "SQL");
   if (langOf(f) === "rs") { // SeaORM entities, and table names after a SQL keyword inside string literals (sqlx and friends)
     for (const m of text.matchAll(/\btable_name\s*=\s*"(\w+)"/g)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "maps");
@@ -958,6 +1182,7 @@ const DECL = {
   cpp: /^\s*(#\s*define\s+\w+|(template\s*<.*>\s*)?(class|struct|union|namespace|enum(\s+class)?|using)\s+\w+|[\w~][\w:*&<>, ]*\([^)]*\)\s*(const\s*)?[{;:])/,
   go: /^(func|type|var|const)\b/,
   php: /^\s*((abstract|final|readonly)\s+)*(class|interface|trait|enum)\s+\w+|^\s*((public|protected|private|static|abstract|final)\s+)*function\s+&?\w+|^\s*namespace\s+[\w\\]+/,
+  ex: /^\s*(defmodule|defprotocol|defimpl|defp?|defmacrop?|defguardp?|defdelegate|defstruct|defexception|schema|embedded_schema|attr|slot|use|@callback)\b/,
 };
 function outline(f, text) {
   const re = DECL[langOf(f)] || DECL.js;
