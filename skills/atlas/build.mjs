@@ -489,15 +489,15 @@ function phpImports(f, text) {
       const name = abs ? raw.slice(1) : here ? full(raw.slice(cut + 1)) : aliased ? alias.get(first) + (cut < 0 ? "" : raw.slice(cut)) : full(raw);
       const hit = php.get(name.toLowerCase());
       if (hit ? hit.file === f || local.has(hit.file) : phpSpaces.has(name.toLowerCase())) continue;
-      const isClass = phpIsClass(rest, m.index, end), after = rest.slice(end, end + 20);
+      const isClass = phpIsClass(rest, m.index, end);
       if (hit) {
         // Elsewhere, a call `Foo(`, a named argument `Foo:`, a constant `FOO =`, a method or an enum case share names with
         // classes. What is left is taken for the class only if spelled like it: `ORDER` is a constant, not the class Order.
-        const other = /^\s*(?:\(|:(?!:)|=(?![=>]))/.test(after) || /\b(?:function|fn|const|case)\s+&?$/i.test(rest.slice(Math.max(m.index - 20, 0), m.index));
-        if (isClass || (!other && (cut > 0 || raw.replace("\\", "") === hit.name))) local.add(hit.file);
+        const other = /^\s*(?:\(|:(?!:)|=(?![=>]))/.test(rest.slice(end, end + 20)) || /\b(?:function|fn|const|case)\s+&?$/i.test(rest.slice(Math.max(m.index - 20, 0), m.index));
+        if (isClass || (!other && name.slice(name.lastIndexOf("\\") + 1) === hit.name)) local.add(hit.file);
       }
-      // Someone else's: \Stripe\Charge, \WP_Error, and WP_Error where only a class can stand. \strlen( is a function call.
-      else if (isClass || (abs && (cut > 0 || !/^\s*\(/.test(after)))) external.add(abs || aliased || here ? name : raw);
+      // Someone else's, with or without a leading backslash: new \WP_Error, WP_Error::X. Not \strlen( or \WP_DEBUG.
+      else if (isClass) external.add(abs || aliased || here ? name : raw);
     }
   }
   // require __DIR__ . '/inc/setup.php': next to this file first, then in each folder above it
@@ -620,6 +620,10 @@ const DOC_TAG = /^@(description|file|fileoverview|overview)\b:?\s*/i;
 let summaryIgnore = null;
 try { if (model.summaryIgnore) summaryIgnore = new RegExp(model.summaryIgnore, "i"); }
 catch (e) { console.error(`summaryIgnore isn't a valid regex: ${e.message}`); process.exit(1); }
+// #[ORM\Entity( options: [ 'a' ] )]: code, though it starts like a # comment. Brackets nest, and strings may hold one.
+const PHP_STR = String.raw`'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"`;
+const phpBrackets = (depth) => String.raw`\[(?:[^\[\]'"]|${PHP_STR}${depth ? "|" + phpBrackets(depth - 1) : ""})*\]`;
+const PHP_ATTR = new RegExp(String.raw`^(?:[ \t]*#${phpBrackets(4)})+`, "gm");
 // defined( 'ABSPATH' ) || exit;  or  if ( ! defined( 'ABSPATH' ) ) exit;  (or { exit; }), with the comment that explains it,
 // after it on the same line or on the line above.
 const PHP_GUARD = /(?:^[ \t]*(?:\/\/|#)[^\n]*\b(?:(?:accessed|called|loaded) directly|direct (?:file )?access)\b[^\n]*\n)?^[ \t]*(?:!?\s*\\?defined\s*\([^)]*\)\s*(?:\|\||&&|or\b|and\b)\s*(?:exit|die)\b[^;]*;|if\s*\(\s*!\s*\\?defined\s*\([^)]*\)\s*\)\s*(?:\{[^}]*\}|(?:exit|die|return)\b[^;]*;))(?:[ \t]*(?:(?:\/\/|#)[^\n]*|\/\*[^\n]*?\*\/))?/gim;
@@ -628,9 +632,9 @@ function summaryOf(f, text) {
   if (langOf(f) === "js") body = body.replace(/^\s*import[\s\S]*?from\s*["'][^"']+["'];?|^\s*import\s*["'][^"']+["'];?/gm, "");
   else if (langOf(f) === "rs") body = body.replace(/^\s*#!?\[[^\n]*\]\s*$/gm, "").replace(/^\s*(pub\s+)?(use|mod|extern\s+crate)\s[^;{]*;\s*$/gm, "");
   else if (langOf(f) === "go") body = body.replace(/^\/\/(go:build|\s*\+build|\s*Code generated)[^\n]*$/gm, "").replace(/^import\s*\([^)]*\)/m, "").replace(/^\s*(package|import)\s[^\n]*$/gm, "");
-  // PHP: the description sits on the class, below the open tag, declare(), namespace and use lines, and the
+  // PHP: the description sits on the class, below the open tag, declare(), namespace and use lines, attributes and the
   // "direct access" guard WordPress files start with.
-  else if (langOf(f) === "php") body = body.replace(/^#![^\n]*\n/, "").replace(/^\s*<\?php\b/i, "").replace(PHP_GUARD, "").replace(/^\s*declare\s*\([^)]*\)\s*;|^\s*(namespace|use)\s[^;{]*(\{[^}]*\})?\s*;/gm, "");
+  else if (langOf(f) === "php") body = body.replace(/^#![^\n]*\n/, "").replace(/^\s*<\?php\b/i, "").replace(PHP_ATTR, "").replace(PHP_GUARD, "").replace(/^\s*declare\s*\([^)]*\)\s*;|^\s*(namespace|use)\s[^;{]*(\{[^}]*\})?\s*;/gm, "");
   else body = body.replace(/^\s*(package|import|from)\s[^\n]*$/gm, "").replace(/^#![^\n]*$/m, "");
   // A PHP docblock often opens with a line that only repeats the declaration ("Class OrderSync"): not a summary.
   const label = langOf(f) === "php" ? /^(?:(?:abstract|final)\s+)?(?:class|interface|trait|enum)\s+[\w\\]+\.?$/i : null;

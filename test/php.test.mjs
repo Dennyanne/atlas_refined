@@ -251,3 +251,30 @@ test("the direct-access guard never shows up in a summary", () => {
   assert.equal(bare["a.php"], "");
   assert.equal(bare["b.php"], "Loads the order emails at boot."); // a real comment above the guard stays
 });
+
+test("an attribute is not a summary, and the docblock around it still is", () => {
+  const { summary } = atlas({
+    "Order.php": php("namespace App\\Entity;", "use Doctrine\\ORM\\Mapping as ORM;", "#[ORM\\Entity(repositoryClass: OrderRepository::class)]", "class Order {}"),
+    "Table.php": php("#[ORM\\Table(", "	name: 'a]b',", "	indexes: [ new ORM\\Index( columns: [ 'id' ] ) ],", ")] #[Final_]", "/** Holds the order lines. */", "class Table {}"),
+    "Above.php": php("/** Lists the open orders. */", "#[Route( '/orders' )]", "class Above {}"),
+    "Hash.php": php("# Ships the paid orders.", "#[Route( '/ship' )]", "class Hash {}"),
+  });
+  assert.equal(summary["Order.php"], "");
+  assert.equal(summary["Table.php"], "Holds the order lines.");
+  assert.equal(summary["Above.php"], "Lists the open orders.");
+  assert.equal(summary["Hash.php"], "Ships the paid orders.");
+});
+
+test("a leading backslash doesn't turn a constant or a function into a class", () => {
+  const ns = "namespace Acme;";
+  const { edges } = atlas({
+    "constant.php": php(ns, "if ( \\WP_DEBUG ) { echo \\WC_VERSION; }"),
+    "function.php": php(ns, "\\Stripe\\boot(); return \\Stripe\\MODE;"),
+    "new.php": php(ns, "throw new \\WP_Error();"),
+    "typed.php": php(ns, "function f( ?\\WP_Post $p ): int|\\WC_Order { return 1; }"),
+    "extends.php": php(ns, "class A extends \\Stripe\\Charge implements \\Countable, \\WC_Logger { use \\WP_Trait; }"),
+    "src/Order.php": php("namespace Acme\\Models;", "class Order {}"),
+    "own.php": php(ns, "return \\Acme\\Models\\ORDER;"),
+  }, outsideOf(outside("wp", "WP_*"), outside("wc", "WC_*"), outside("stripe", "Stripe\\**")));
+  assert.deepEqual([...edges].sort(), ["extends.php -> stripe", "extends.php -> wc", "extends.php -> wp", "new.php -> wp", "typed.php -> wc", "typed.php -> wp"]);
+});
