@@ -217,3 +217,152 @@ test("a field marked primary_key: true under @primary_key false is the key", () 
   const sports = data.nodes.find((n) => n.kind === "table" && n.name === "sports");
   assert.deepEqual(sports.columns.map((c) => c.n + (c.k ? ":" + c.k : "")), ["code:pk", "name"]);
 });
+
+test("~ and letters at the end of a piece of code are not a sigil, and do not stop the build", () => {
+  const edges = edgesOf({
+    "lib/t.ex": 'defmodule T do\n  def f(x), do: "#{~~~x}"\n  def g, do: App.Repo.all()\nend\n',
+    "lib/t.html.heex": "<p>{~~~x}</p>",
+    "lib/app/repo.ex": "defmodule App.Repo do\nend\n",
+    "lib/end.ex": "defmodule End do\n  def h(x), do: x ~~~x",
+  });
+  assert.ok(edges.has("lib/t.ex -> lib/app/repo.ex"), [...edges].join(", "));
+});
+
+test("defmodule in a @moduledoc, a string or a quote block defines nothing", () => {
+  const edges = edgesOf({
+    "lib/a_docs.ex": [
+      "defmodule App.Docs do",
+      '  @moduledoc """',
+      "defmodule App.Repo do",
+      "end",
+      '"""',
+      '  def s, do: "defmodule App.Repo do end"',
+      "  defmacro __using__(_) do",
+      "    quote do",
+      "      defmodule App.Repo do",
+      "      end",
+      "    end",
+      "  end",
+      "end",
+    ].join("\n"),
+    "lib/z/repo.ex": "defmodule App.Repo do\nend\n",
+    "lib/user.ex": "defmodule App.User do\n  def all, do: App.Repo.all()\nend\n",
+  });
+  assert.ok(edges.has("lib/user.ex -> lib/z/repo.ex"), [...edges].join(", "));
+  assert.ok(!edges.has("lib/user.ex -> lib/a_docs.ex"), [...edges].join(", "));
+});
+
+test("a nested module is named after the module around it, not the first one in the file", () => {
+  const data = buildOf({
+    "lib/two.ex": [
+      "defmodule A.One do",
+      "end",
+      "",
+      "defmodule B.Two do",
+      "  defmodule Inner do",
+      "    use Ecto.Schema",
+      '    schema "inners" do',
+      "      field :name, :string",
+      "    end",
+      "  end",
+      "end",
+    ].join("\n"),
+    "lib/thing.ex": [
+      "defmodule App.Thing do",
+      "  use Ecto.Schema",
+      '  schema "things" do',
+      "    belongs_to :inner, B.Two.Inner",
+      "  end",
+      "end",
+    ].join("\n"),
+  }, dbModel);
+  assert.ok(data.edges.some((e) => e.s === "t:things" && e.t === "t:inners"), "belongs_to B.Two.Inner is a foreign key");
+});
+
+test("a .html.heex template expands names through its module's aliases", () => {
+  const edges = edgesOf({
+    "lib/w.ex": "defmodule W do\n  alias W.Nav\nend\n",
+    "lib/w.html.heex": "<Nav.bar />",
+    "lib/w/nav.ex": "defmodule W.Nav do\nend\n",
+    "lib/v.ex": 'defmodule V do\n  alias W.Nav, as: Menu\n  embed_templates "v_html/*"\nend\n',
+    "lib/v_html/page.html.heex": "<Menu.bar />",
+  });
+  assert.ok(edges.has("lib/w.html.heex -> lib/w/nav.ex"), [...edges].join(", "));
+  assert.ok(edges.has("lib/v_html/page.html.heex -> lib/w/nav.ex"), [...edges].join(", "));
+});
+
+test("a local module under a package's root name does not hide the package", () => {
+  const data = buildOf({
+    "lib/pay.ex": "defmodule App.Pay do\n  def go, do: Stripe.Charge.create(%{})\nend\n",
+    "test/support/stripe_mock.ex": "defmodule Stripe.Mock do\nend\n",
+  }, { id: "world", name: "World", children: [
+    { id: "all", name: "All", paths: ["**"] },
+    { id: "stripe", kind: "external", name: "Stripe", detect: { packages: ["Stripe"] } },
+  ] });
+  assert.ok(data.edges.some((e) => e.s === "f:lib/pay.ex" && e.t === "stripe"), JSON.stringify(data.edges));
+});
+
+test("a migration whose create table(...) spans several lines keeps its columns", () => {
+  const data = buildOf({
+    "priv/repo/migrations/20260101000000_users.exs": [
+      "defmodule App.Repo.Migrations.Users do",
+      "  use Ecto.Migration",
+      "  def change do",
+      "    create table(:users,",
+      "             primary_key: false",
+      "           ) do",
+      "      add :uuid, :binary_id, primary_key: true",
+      "      add :email, :string",
+      "    end",
+      "  end",
+      "end",
+    ].join("\n"),
+  }, dbModel);
+  const users = data.nodes.find((n) => n.kind === "table" && n.name === "users");
+  assert.deepEqual(users.columns.map((c) => c.n + (c.k ? ":" + c.k : "")), ["uuid:pk", "email"]);
+});
+
+test("timestamps() options rename or drop the columns, in schemas and migrations", () => {
+  const data = buildOf({
+    "lib/post.ex": [
+      "defmodule App.Post do",
+      "  use Ecto.Schema",
+      '  schema "posts" do',
+      "    field :title, :string",
+      "    timestamps(inserted_at: :created_at, updated_at: false)",
+      "  end",
+      "end",
+    ].join("\n"),
+    "priv/repo/migrations/20260101000000_logs.exs": [
+      "defmodule App.Repo.Migrations.Logs do",
+      "  use Ecto.Migration",
+      "  def change do",
+      "    create table(:logs) do",
+      "      timestamps(updated_at: :changed_at, type: :utc_datetime)",
+      "    end",
+      "  end",
+      "end",
+    ].join("\n"),
+  }, dbModel);
+  const cols = (name) => data.nodes.find((n) => n.kind === "table" && n.name === name).columns.map((c) => c.n);
+  assert.deepEqual(cols("posts"), ["id", "title", "created_at"]);
+  assert.deepEqual(cols("logs"), ["id", "inserted_at", "changed_at"]);
+});
+
+test("two schemas on one table: code naming either one uses the table", () => {
+  const data = buildOf({
+    "lib/user.ex": 'defmodule App.User do\n  use Ecto.Schema\n  schema "users" do\n    field :email, :string\n  end\nend\n',
+    "lib/admin/user_view.ex": 'defmodule App.Admin.UserView do\n  use Ecto.Schema\n  schema "users" do\n    field :email, :string\n  end\nend\n',
+    "lib/a.ex": "defmodule App.A do\n  def x, do: App.User\nend\n",
+    "lib/b.ex": "defmodule App.B do\n  def x, do: App.Admin.UserView\nend\n",
+    "lib/note.ex": 'defmodule App.Note do\n  use Ecto.Schema\n  schema "notes" do\n    belongs_to :user, App.Admin.UserView\n  end\nend\n',
+  }, { id: "world", name: "World", children: [
+    { id: "server", name: "Server", paths: ["lib/**"] },
+    { id: "db", kind: "datastore", tables: true, name: "Database", paths: [] },
+  ] });
+  const has = (s, t) => data.edges.some((e) => e.s === s && e.t === t);
+  assert.ok(has("f:lib/a.ex", "t:users"));
+  assert.ok(has("f:lib/b.ex", "t:users"), "the second schema's users get the arrow too");
+  assert.ok(has("f:lib/admin/user_view.ex", "t:users"), "the second schema maps the table");
+  assert.ok(has("t:notes", "t:users"), "belongs_to the second schema is a foreign key");
+});

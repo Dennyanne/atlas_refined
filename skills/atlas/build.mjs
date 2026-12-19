@@ -522,13 +522,31 @@ function phpImports(f, text) {
 // Not read: modules made by macros, aliases inside quote, and <.local> components (they come in through `use`).
 const exMods = new Map(), exRoots = new Set();
 const exModRe = /^([ \t]*)defmodule\s+([A-Z]\w*(?:\.[A-Z]\w*)*)/gm;
-const exModsIn = (text) => { // nested modules without a dot in their name live under the first module of the file
-  let top = null; const out = [];
-  for (const m of text.matchAll(exModRe)) { const name = top && m[1] && !m[2].startsWith(top + ".") ? `${top}.${m[2]}` : m[2]; top ||= name; out.push({ name, at: m.index }); }
+// A nested module lives under the module open around it, found by indent as `mix format` writes it. Strings, docs,
+// comments and `quote do` bodies are blanked first (same length, so positions still match the text): a @moduledoc
+// that shows `defmodule App.Repo` defines nothing.
+const exModsIn = (text) => {
+  const out = [], open = [];
+  for (const m of exNoQuote(exStrip(text, true)).matchAll(exModRe)) {
+    while (open.length && open.at(-1).indent >= m[1].length) open.pop();
+    const top = open.at(-1)?.name, name = top && !m[2].startsWith(top + ".") ? `${top}.${m[2]}` : m[2];
+    open.push({ indent: m[1].length, name }); out.push({ name, at: m.index });
+  }
   return out;
 };
-for (const f of files) if (langOf(f) === "ex" && !f.endsWith(".heex"))
-  for (const { name } of exModsIn(src.get(f))) { if (!exMods.has(name)) exMods.set(name, f); exRoots.add(name.split(".")[0]); }
+function exNoQuote(code) { // `quote do … end` blanked, line by line, up to the `end` at the same indent
+  let skip = null;
+  return code.split("\n").map((l) => {
+    const indent = l.match(/^\s*/)[0];
+    if (skip !== null) {
+      if (indent === skip && /^end\b/.test(l.trim())) { skip = null; return " ".repeat(l.length); }
+      if (!l.trim() || indent.length > skip.length) return " ".repeat(l.length);
+      skip = null;
+    }
+    if (/\bquote\b[^\n]*\bdo\s*$/.test(l)) skip = indent;
+    return l;
+  }).join("\n");
+}
 function exSkip(text, i, close, interp) { // from just inside a string to just past its close
   while (i < text.length) {
     if (text[i] === "\\") { i += 2; continue; }
@@ -546,18 +564,24 @@ function exCodeEnd(text, i) { // just past the } that closes #{… or {…, skip
   return text.length;
 }
 const EX_CLOSE = { "(": ")", "[": "]", "{": "}", "<": ">" };
-function exStrip(text) { // the code with strings, sigils and comments blanked; ~H bodies reduced to the code they hold
+for (const f of files) if (langOf(f) === "ex" && !f.endsWith(".heex"))
+  for (const { name } of exModsIn(src.get(f))) { if (!exMods.has(name)) exMods.set(name, f); exRoots.add(name.split(".")[0]); }
+// With keep, everything blanked turns into spaces (newlines kept), so the result lines up with the text.
+function blank(s) { return s.replace(/[^\n]/g, " "); }
+function exStrip(text, keep = false) { // the code with strings, sigils and comments blanked; ~H bodies reduced to the code they hold
   let out = "";
   for (let i = 0; i < text.length; ) {
     const c = text[i];
-    if (c === "#") { const e = text.indexOf("\n", i); i = e < 0 ? text.length : e; continue; }
-    if (c === "?" && !/\w/.test(text[i - 1] || "")) { out += " "; i += text[i + 1] === "\\" ? 3 : 2; continue; } // ?a, ?"
+    if (c === "#") { const e = text.indexOf("\n", i), j = e < 0 ? text.length : e; if (keep) out += blank(text.slice(i, j)); i = j; continue; }
+    if (c === "?" && !/\w/.test(text[i - 1] || "")) { const j = Math.min(text.length, i + (text[i + 1] === "\\" ? 3 : 2)); out += keep ? blank(text.slice(i, j)) : " "; i = j; continue; } // ?a, ?"
     const sig = c === "~" && text.slice(i + 1).match(/^([a-z]|[A-Z][A-Z0-9]*)/);
+    if (sig && !/^["'\/|(\[{<]$/.test(text[i + 1 + sig[1].length] || "")) { out += c; i++; continue; } // ~~~x, or ~ at the end: not a sigil
     if (sig || c === '"' || c === "'") {
       const at = sig ? i + 1 + sig[1].length : i, q = text[at];
       const tri = text.startsWith(q.repeat(3), at), close = tri ? q.repeat(3) : EX_CLOSE[q] || q;
       const interp = !sig || /^[a-z]/.test(sig[1]), end = exSkip(text, at + close.length, close, interp);
       if (end < 0) { out += c; i++; continue; }
+      if (keep) { let j = end; while (/[a-zA-Z]/.test(text[j] || "")) j++; out += blank(text.slice(i, j)); i = j; continue; }
       const body = text.slice(at + close.length, end - close.length);
       if (sig && sig[1] === "H") out += ` ${heexCode(body)} `;
       else { out += ' "" '; if (interp) for (let j = body.indexOf("#{"); j >= 0; j = body.indexOf("#{", j)) { const e = exCodeEnd(body, j + 2); out += ` ${exStrip(body.slice(j + 2, e - 1))} `; j = e; } }
@@ -590,22 +614,25 @@ const exFind = (name) => { // the file of the longest known prefix, never fallin
   for (let n = parts.length; n >= Math.min(2, parts.length); n--) { const hit = exMods.get(parts.slice(0, n).join(".")); if (hit) return hit; }
   return null;
 };
+function exTemplatesOf(f, text) { // its colocated foo.html.heex and the templates its embed_templates names
+  const dir = path.posix.dirname(f), twin = f.replace(/\.exs?$/, ".html.heex"), out = fileSet.has(twin) ? [twin] : [];
+  for (const m of text.matchAll(/\bembed_templates\(?\s*"([^"]+)"/g)) {
+    const re = globRe(path.posix.normalize(`${dir}/${m[1]}`));
+    for (const g of files) if (g.endsWith(".heex") && re.test(g.replace(/\.heex$/, "").replace(/\.\w+$/, ""))) out.push(g);
+  }
+  return out;
+}
+const heexHost = new Map(); // template -> the module file that renders it, whose aliases its names go through
+for (const f of files) if (langOf(f) === "ex" && !f.endsWith(".heex")) for (const g of exTemplatesOf(f, src.get(f))) if (!heexHost.has(g)) heexHost.set(g, f);
 function exImports(f, text) {
-  const local = new Set(), external = new Set(), heex = f.endsWith(".heex");
-  const code = heex ? heexCode(text) : exStrip(text), { expand } = exScope(code);
+  const local = new Set(), external = new Set(), heex = f.endsWith(".heex"), host = heex && heexHost.get(f);
+  const code = heex ? heexCode(text) : exStrip(text), { expand } = exScope(host ? exStrip(src.get(host)) : code);
   // the A in `alias A.{B, C}` is a prefix, not a use of A
   for (const m of code.replace(/(?:__MODULE__|[A-Z]\w*)(?:\.[A-Z]\w*)*\.\{/g, "{").matchAll(/(?<![\w.:@])(?:__MODULE__|[A-Z]\w*)(?:\.[A-Z]\w*)*/g)) {
     const name = expand(m[0]), hit = exFind(name);
-    if (hit) local.add(hit); else if (!exRoots.has(name.split(".")[0]) && name !== "__MODULE__") external.add(name.split(".")[0]);
+    if (hit) local.add(hit); else if (name !== "__MODULE__") external.add(name.split(".")[0]); // Stripe.Charge is Stripe's even beside a local Stripe.Mock
   }
-  if (!heex) {
-    const dir = path.posix.dirname(f), twin = f.replace(/\.exs?$/, ".html.heex");
-    if (fileSet.has(twin)) local.add(twin);
-    for (const m of text.matchAll(/\bembed_templates\(?\s*"([^"]+)"/g)) {
-      const re = globRe(path.posix.normalize(`${dir}/${m[1]}`));
-      for (const g of files) if (g.endsWith(".heex") && re.test(g.replace(/\.heex$/, "").replace(/\.\w+$/, ""))) local.add(g);
-    }
-  }
+  if (!heex) for (const g of exTemplatesOf(f, text)) local.add(g);
   return { local: [...local].filter((x) => x !== f), external: [...external] };
 }
 const importsOf = { js: jsImports, jvm: jvmImports, py: pyImports, cpp: cppImports, go: goImports, rs: rsImports, php: phpImports, ex: exImports };
@@ -634,7 +661,15 @@ function block(text, open) { // the text between the bracket at `open` and its m
   return "";
 }
 const tables = new Map();
-const addTable = (t) => { if (!tables.has(t.name)) tables.set(t.name, t); else { const o = tables.get(t.name); for (const c of t.columns) if (!o.columns.some((x) => x.n === c.n)) o.columns.push(c); o.refs.push(...t.refs); } };
+// Ecto tables keep every schema file that maps them (App.User and App.Admin.UserView can both be `schema "users"`).
+const addTable = (t) => {
+  if (t.ecto) t.exFiles = new Set([t.file]);
+  if (!tables.has(t.name)) return tables.set(t.name, t);
+  const o = tables.get(t.name);
+  for (const c of t.columns) if (!o.columns.some((x) => x.n === c.n)) o.columns.push(c);
+  o.refs.push(...t.refs);
+  if (t.ecto) { o.ecto = true; (o.exFiles ||= new Set()).add(t.file); if (t.sym) (o.alsoSyms ||= []).push(t.sym); }
+};
 for (const f of files) {
   const text = src.get(f);
   if (langOf(f) === "js") for (const m of text.matchAll(/export\s+const\s+(\w+)\s*=\s*(?:pg|mysql|sqlite)Table\(\s*["'`](\w+)["'`]\s*,\s*\{/g)) {
@@ -673,6 +708,15 @@ for (const f of files) {
   }
   if (langOf(f) === "ex" && !f.endsWith(".heex") && /^\s*schema\s*\(?\s*"/m.test(text)) ectoSchemas(f, text);
 }
+// timestamps(inserted_at: :created_at, updated_at: false, type: :utc_datetime) -> its columns
+function exStamps(t) {
+  const type = (t.match(/\btype:\s*:(\w+)/) || [, "naive_datetime"])[1], out = [];
+  for (const k of ["inserted_at", "updated_at"]) {
+    const v = (t.match(new RegExp(`\\b${k}:\\s*(false|:\\w+|"\\w+")`)) || [])[1];
+    if (v !== "false") out.push({ n: v ? v.replace(/[":]/g, "") : k, t: type, k: "" });
+  }
+  return out;
+}
 // Ecto: `schema "t" do` blocks (fields, belongs_to, timestamps, embeds) in the module that holds them. Blocks end
 // at the `end` with the same indent, as `mix format` writes them.
 function ectoSchemas(f, text) {
@@ -694,7 +738,7 @@ function ectoSchemas(f, text) {
           refs.push(expand(c[2]));
           if (opt("define_field") !== "false") cols.push({ n: opt("foreign_key") || `${c[1]}_id`, t: "→ " + c[2].split(".").pop(), k: "fk" });
         } else if ((c = t.match(/^embeds_(?:one|many)\(?\s*:(\w+)/))) cols.push({ n: c[1], t: "embed", k: "" });
-        else if (/^timestamps\b/.test(t)) cols.push({ n: "inserted_at", t: opt("type") || "naive_datetime", k: "" }, { n: "updated_at", t: opt("type") || "naive_datetime", k: "" });
+        else if (/^timestamps\b/.test(t)) cols.push(...exStamps(t));
       }
       addTable({ name: m[2], columns: cols, refs, file: f, sym, ecto: true });
     }
@@ -708,13 +752,17 @@ function ectoMigrations(migs) {
   const open = (name, f) => live.get(name) || live.set(name, { cols: new Map(), refs: new Set(), file: f }).get(name);
   for (const f of migs) {
     let cur = null, curIndent = "", skip = null;
-    for (const raw of src.get(f).split("\n")) {
-      const indent = raw.match(/^\s*/)[0], t = raw.trim();
+    const lines = src.get(f).split("\n");
+    for (let li = 0; li < lines.length; li++) {
+      const raw = lines[li], indent = raw.match(/^\s*/)[0];
+      let t = raw.trim();
       if (skip !== null) { if (indent === skip && /^end\b/.test(t)) skip = null; continue; }
       if (/^def\s+down\b/.test(t)) { if (/\bdo\s*$/.test(t)) skip = indent; continue; }
       if (cur && indent === curIndent && /^end\b/.test(t)) { cur = null; continue; }
       let m;
       if ((m = t.match(/^(create(?:_if_not_exists)?|alter)\s*\(?\s*table\(/))) {
+        // mix format breaks a long call: `create table(:users,` / `primary_key: false` / `) do`
+        while (li + 1 < lines.length && (t.match(/\(/g) || []).length > (t.match(/\)/g) || []).length) t += " " + lines[++li].trim();
         const name = tab(t); if (!name) continue;
         const fresh = !live.has(name); cur = open(name, f); curIndent = indent;
         if (m[1] !== "alter" && fresh && !/primary_key:\s*false/.test(t)) cur.cols.set("id", { n: "id", t: "id", k: "pk" });
@@ -736,7 +784,7 @@ function ectoMigrations(migs) {
         if (ref) cur.refs.add(ref);
         cur.cols.set(m[2], { n: m[2], t: ref ? "→ " + ref : (m[3].match(/^(\{[^}]*\}|:?\w+)/) || [, "?"])[1].replace(/^:/, ""), k: /primary_key:\s*true/.test(m[3]) ? "pk" : ref ? "fk" : "" });
       } else if ((m = t.match(/^remove(?:_if_exists)?\(?\s*:(\w+)/))) cur.cols.delete(m[1]);
-      else if (/^timestamps\b/.test(t)) for (const n of ["inserted_at", "updated_at"]) cur.cols.set(n, { n, t: (t.match(/type:\s*:(\w+)/) || [, "naive_datetime"])[1], k: "" });
+      else if (/^timestamps\b/.test(t)) for (const c of exStamps(t)) cur.cols.set(c.n, c);
     }
   }
   for (const [name, x] of live) addTable({ name, columns: [...x.cols.values()], refs: [...x.refs], file: x.file });
@@ -773,7 +821,7 @@ for (const f of schemaFiles.sort()) {
   }
 }
 // refs can name a table, a Drizzle variable or a JPA/Prisma class: normalise to table names
-const bySym = new Map([...tables.values()].filter((t) => t.sym).map((t) => [t.sym, t.name]));
+const bySym = new Map([...tables.values()].flatMap((t) => [t.sym, ...(t.alsoSyms || [])].filter(Boolean).map((s) => [s, t.name])));
 for (const t of tables.values()) t.refs = [...new Set(t.refs.map((r) => (tables.has(r) ? r : bySym.get(r))).filter((r) => r && r !== t.name))];
 
 // 4. A file's own summary: its opening comment or docstring, first sentence.
@@ -892,7 +940,10 @@ for (const f of files) {
   }
   if (langOf(f) === "ex") { // Ecto: the schema module maps its table, code that names the module uses it
     const ex = new Set(scanImports(f, text).local);
-    for (const t of tables.values()) if (t.ecto && (t.file === f || ex.has(t.file))) addEdge(fid(f), tid(t.name), t.file === f ? "maps" : "Ecto");
+    for (const t of tables.values()) if (t.ecto) {
+      const mine = t.exFiles.has(f);
+      if (mine || [...t.exFiles].some((x) => ex.has(x))) addEdge(fid(f), tid(t.name), mine ? "maps" : "Ecto");
+    }
     for (const m of text.matchAll(/\bfrom\(?\s*\w+\s+in\s+"(\w+)"/g)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "Ecto");
   }
   if (langOf(f) === "js" || langOf(f) === "py" || langOf(f) === "ex") // raw SQL in strings: SELECT … FROM t, INSERT INTO t, UPDATE t, JOIN t
