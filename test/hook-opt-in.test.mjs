@@ -35,12 +35,12 @@ test("a cloned repo with a model is ignored until /atlas runs in it", () => {
   assert.ok(fs.existsSync(path.join(repo, ".git", "atlas", "enabled")));
   turn(repo);
   assert.equal(turns(repo), true);
-  fs.rmSync(repo, { recursive: true, force: true });
+  fs.rmSync(repo, { recursive: true, force: true, maxRetries: 10 }); // the hook's background rebuild may still be writing here
 });
 
 test("a rebuild started by the hook doesn't opt the repo in", () => {
   const repo = clone();
   assert.equal(build(repo, { ATLAS_HOOK: "1" }).status, 0);
   assert.equal(fs.existsSync(path.join(repo, ".git", "atlas", "enabled")), false);
-  fs.rmSync(repo, { recursive: true, force: true });
+  fs.rmSync(repo, { recursive: true, force: true, maxRetries: 10 }); // the hook's background rebuild may still be writing here
 });

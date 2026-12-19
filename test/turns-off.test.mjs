@@ -46,7 +46,7 @@ test('"turns": false in the model keeps nothing', () => {
   const r = repo({ turns: false });
   turn(r);
   nothingKept(r);
-  fs.rmSync(r, { recursive: true, force: true });
+  fs.rmSync(r, { recursive: true, force: true, maxRetries: 10 }); // the hook's background rebuild may still be writing here
 });
 
 test("git config atlas.turns false keeps nothing in this clone", () => {
@@ -57,7 +57,7 @@ test("git config atlas.turns false keeps nothing in this clone", () => {
   git(r, "config", "--unset", "atlas.turns");
   turn(r);
   assert.equal(recorded(r), true, "recording comes back once the setting is removed");
-  fs.rmSync(r, { recursive: true, force: true });
+  fs.rmSync(r, { recursive: true, force: true, maxRetries: 10 }); // the hook's background rebuild may still be writing here
 });
 
 test("turning it off hides turns already recorded from the page", () => {
@@ -66,5 +66,5 @@ test("turning it off hides turns already recorded from the page", () => {
   assert.equal(pageTurns(r), 1);
   setModel(r, { turns: false });
   assert.equal(pageTurns(r), 0);
-  fs.rmSync(r, { recursive: true, force: true });
+  fs.rmSync(r, { recursive: true, force: true, maxRetries: 10 }); // the hook's background rebuild may still be writing here
 });
