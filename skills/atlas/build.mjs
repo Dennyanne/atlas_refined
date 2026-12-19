@@ -22,7 +22,7 @@ const outArg = args.indexOf("--out");
 const out = outArg > -1 ? path.resolve(args[outArg + 1]) : path.join(modelDir, "atlas.html");
 
 const globRe = (g) => new RegExp("^" + g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/?/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\u0000/g, ".*") + "$");
-const LANG = { ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".java": "jvm", ".kt": "jvm", ".groovy": "jvm", ".cls": "jvm", ".trigger": "jvm", ".py": "py", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".h": "cpp", ".hh": "cpp", ".hpp": "cpp", ".hxx": "cpp", ".ipp": "cpp", ".go": "go", ".rs": "rs" };
+const LANG = { ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".java": "jvm", ".kt": "jvm", ".groovy": "jvm", ".cls": "jvm", ".trigger": "jvm", ".py": "py", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".h": "cpp", ".hh": "cpp", ".hpp": "cpp", ".hxx": "cpp", ".ipp": "cpp", ".go": "go", ".rs": "rs", ".php": "php" };
 // Salesforce Apex reads like Java. .cls is also LaTeX's class file, so Apex only counts inside classes/ (and triggers/).
 const APEX_DIR = { ".cls": "classes", ".trigger": "triggers" };
 const isApex = (f) => { const d = APEX_DIR[path.extname(f)]; return !!d && f.split("/").slice(0, -1).includes(d); };
@@ -401,7 +401,118 @@ function goImports(f, text) {
   for (const x of goPkgs.get(me.dir) || []) if (x.f !== f && x.pkg === me.pkg && [...x.names].some((n) => words.has(n))) local.add(x.f);
   return { local: [...local].filter((x) => x !== f), external };
 }
-const importsOf = { js: jsImports, jvm: jvmImports, py: pyImports, cpp: cppImports, go: goImports, rs: rsImports };
+// PHP: an index of the classes, interfaces, traits and enums each file declares, by fully qualified name (lowercased:
+// PHP ignores the case of a class name). A file reaches them through `use` lines, by bare name inside its own namespace
+// (which needs no `use`), by a name relative to the namespace or to an alias (`Models\Order`), and by `\Fully\Qualified`
+// name. Going by what a file declares rather than by composer.json means PSR-4, classmaps and WordPress's class-foo.php
+// all resolve. `require` / `include` of a path held in a string links to that file. Not read: `use function` /
+// `use const`, and class names put together at run time.
+// Only code names things: comments, strings, heredocs and the HTML outside <?php ... ?> are taken out first, in one pass
+// so that a quote inside a comment (or a "//" inside a string) can't open the wrong one.
+const PHP_OPEN = /<\?(?:php\b|=)/i;
+const PHP_SKIP = /\/\*[\s\S]*?\*\/|(?:\/\/|#(?!\[))[^\n]*?(?=\?>|\n|$)|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|<<<[ \t]*(['"]?)(\w+)\1\r?\n[\s\S]*?\n[ \t]*\2\b|\?>[\s\S]*?(?:<\?(?:[pP][hH][pP]\b|=)|$)/g;
+function phpCode(text, keepStrings) {
+  const open = text.search(PHP_OPEN);
+  if (open < 0) return ""; // a template with no PHP in it
+  return text.slice(open).replace(PHP_SKIP, (m) => (m[0] === "'" || m[0] === '"' ? (keepStrings ? m : "''") : m[0] === "<" ? "''" : " "));
+}
+// A file can hold several namespaces, each with its own `use` lines: one { ns, code } per `namespace` statement.
+function phpBlocks(code) {
+  const blocks = [{ ns: "", from: 0 }];
+  for (const m of code.matchAll(/(?<![\w$\\])(?<!->)(?<!::)namespace(?:\s+([a-z_][\w\\]*)\s*[;{]|\s*\{)/gi)) blocks.push({ ns: m[1] || "", from: m.index + m[0].length, end: m.index });
+  return blocks.map((b, i) => ({ ns: b.ns, code: code.slice(b.from, blocks[i + 1]?.end) }));
+}
+const PHP_DECL = /(?<![\w$\\])(?<!->)(?<!::)(?:class|interface|trait|enum)\s+(?!(?:extends|implements)\b)(\w+)/gi; // not `new class extends Foo`
+const PHP_USE = /(?<![\w$\\])use\s+([^;()]+);/gi;
+const php = new Map(), phpSpaces = new Set(), phpStripped = new Map(); // lowercased name -> { file, name }; every namespace of the repo; file -> its blocks
+for (const f of files) if (langOf(f) === "php") {
+  const blocks = phpBlocks(phpCode(src.get(f)));
+  phpStripped.set(f, blocks);
+  for (const { ns, code } of blocks) for (const m of code.matchAll(PHP_DECL)) {
+    const key = ((ns ? ns + "\\" : "") + m[1]).toLowerCase();
+    // a name declared twice (a stub, a polyfill): the file named after the class is the real one
+    if (!php.has(key) || path.basename(f, ".php").toLowerCase() === m[1].toLowerCase()) php.set(key, { file: f, name: m[1] });
+    for (let p = ns.toLowerCase(); p; p = p.slice(0, Math.max(p.lastIndexOf("\\"), 0))) phpSpaces.add(p);
+  }
+}
+// Words that stand where a class could (`static $n`, `echo $x`, `self::`, `int $n`) and never are one.
+const PHP_WORDS = new Set(("abstract and array as bool break callable case catch class clone const continue declare default do echo else elseif empty enddeclare " +
+  "endfor endforeach endif endswitch endwhile eval exit die extends false final finally float fn for foreach function global goto if implements include include_once " +
+  "instanceof insteadof int interface isset iterable list match mixed namespace never new null object or parent print private protected public readonly require " +
+  "require_once return self static string switch throw trait true try unset use var void while xor yield").split(" "));
+// Is the name at `at` written where PHP only takes a class? Told from the code just before it and just after it.
+function phpIsClass(code, at, end) {
+  const before = code.slice(Math.max(at - 300, 0), at), after = code.slice(end, end + 200);
+  return /^\s*::/.test(after) // Foo::bar()
+    || /\b(?:new|instanceof)\s+$/i.test(before)
+    || /\b(?:extends|implements|use)\s+(?:[\w\\]+\s*,\s*)*$/i.test(before)
+    || /\bcatch\s*\([^()$]*$/i.test(before)
+    || /^(?:\s*[|&]\s*\\?\w[\w\\]*)*\s+&?(?:\.\.\.)?\$/.test(after) // a parameter or property type: Foo|Bar $x
+    || (/\)\s*:\s*\??(?:[\w\\]+\s*[|&]\s*)*$/.test(before) && /\b(?:function|fn)\b[^;{}]*$/i.test(code.slice(Math.max(at - 2000, 0), at))) // a return type, not `f() ? g() : FOO`
+    || phpInAttribute(code, at);
+}
+// #[Foo, Bar( 1 )]: Foo and Bar are classes, although Bar looks like a call. What sits inside their parentheses isn't.
+function phpInAttribute(code, at) {
+  const open = code.lastIndexOf("#[", at);
+  if (open < 0) return false;
+  let depth = 0;
+  for (let i = open + 1; i < at; i++) {
+    if ("([{".includes(code[i])) depth++;
+    else if (")]}".includes(code[i]) && !--depth) return false; // the attribute ended before the name
+  }
+  return depth === 1;
+}
+function phpImports(f, text) {
+  const local = new Set(), external = new Set();
+  for (const { ns, code } of src.get(f) === text ? phpStripped.get(f) : phpBlocks(phpCode(text))) {
+    const alias = new Map(), full = (name) => (ns ? ns + "\\" : "") + name;
+    // Imports come before the first declaration. Past it, `use` pulls a trait into a class, and that name resolves like any other.
+    const decl = code.search(new RegExp(PHP_DECL.source, "i")), head = decl < 0 ? code.length : decl;
+    for (const m of code.slice(0, head).matchAll(PHP_USE)) {
+      if (/^(function|const)\s/i.test(m[1])) continue;
+      const group = m[1].match(/^\\?([\w\\]+?)\\?\s*\{([^}]*)\}/); // use A\B\{C, D as E};
+      const clauses = group ? group[2].split(",").map((x) => x.trim()).filter((x) => x && !/^(function|const)\s/i.test(x)).map((x) => `${group[1]}\\${x}`) : m[1].split(",");
+      for (const c of clauses) {
+        const [path_, as] = c.trim().split(/\s+as\s+/i), name = path_.replace(/^\\/, "");
+        if (!/^[\w\\]+$/.test(name)) continue;
+        alias.set((as || name.slice(name.lastIndexOf("\\") + 1)).toLowerCase(), name);
+        const hit = php.get(name.toLowerCase());
+        if (hit) local.add(hit.file); else if (!phpSpaces.has(name.toLowerCase())) external.add(name); // `use App\Models;` imports a namespace of ours
+      }
+    }
+    // Every other name in the code. A member (->name, ::NAME) or a variable is never a class.
+    const rest = code.slice(0, head).replace(PHP_USE, (m) => " ".repeat(m.length)) + code.slice(head);
+    for (const m of rest.matchAll(/(?<![\w$\\])(?<!->)(?<!::)\\?[A-Za-z_]\w*(?:\\[A-Za-z_]\w*)*/g)) {
+      const raw = m[0], abs = raw[0] === "\\", cut = raw.indexOf("\\", 1), first = (cut < 0 ? raw : raw.slice(0, cut)).toLowerCase();
+      const here = first === "namespace" && cut > 0; // namespace\Foo: this namespace, whatever the aliases
+      if (!abs && !here && PHP_WORDS.has(first)) continue;
+      const end = m.index + raw.length, aliased = !abs && alias.has(first);
+      const name = abs ? raw.slice(1) : here ? full(raw.slice(cut + 1)) : aliased ? alias.get(first) + (cut < 0 ? "" : raw.slice(cut)) : full(raw);
+      const hit = php.get(name.toLowerCase());
+      if (hit ? hit.file === f || local.has(hit.file) : phpSpaces.has(name.toLowerCase())) continue;
+      const isClass = phpIsClass(rest, m.index, end);
+      if (hit) {
+        // Elsewhere, a call `Foo(`, a named argument `Foo:`, a constant `FOO =`, a method or an enum case share names with
+        // classes. What is left is taken for the class only if spelled like it: `ORDER` is a constant, not the class Order.
+        const other = /^\s*(?:\(|:(?!:)|=(?![=>]))/.test(rest.slice(end, end + 20)) || /\b(?:function|fn|const|case)\s+&?$/i.test(rest.slice(Math.max(m.index - 20, 0), m.index));
+        if (isClass || (!other && name.slice(name.lastIndexOf("\\") + 1) === hit.name)) local.add(hit.file);
+      }
+      // Someone else's, with or without a leading backslash: new \WP_Error, WP_Error::X. Not \strlen( or \WP_DEBUG.
+      else if (isClass) external.add(abs || aliased || here ? name : raw);
+    }
+  }
+  // require __DIR__ . '/inc/setup.php': next to this file first, then in each folder above it
+  for (const m of phpCode(text, true).matchAll(/(?<![\w$\\])(?<!->)(?<!::)(?:require|include)(?:_once)?\b[^;]*?['"]\/?([^'"\n]+\.php)['"]/gi)) {
+    for (let d = path.posix.dirname(f); ; d = path.posix.dirname(d)) {
+      const t = path.posix.normalize(path.posix.join(d, m[1]));
+      if (fileSet.has(t)) { local.add(t); break; }
+      if (d === ".") break;
+    }
+  }
+  local.delete(f);
+  return { local: [...local], external: [...external] };
+}
+const importsOf = { js: jsImports, jvm: jvmImports, py: pyImports, cpp: cppImports, go: goImports, rs: rsImports, php: phpImports };
 const scanImports = (f, text) => importsOf[langOf(f)]?.(f, text) ?? { local: [], external: [] };
 
 // 3b. Tables: read from Drizzle (pgTable/mysqlTable/sqliteTable), JPA @Entity classes, SQL CREATE TABLE and Prisma models.
@@ -505,24 +616,39 @@ for (const t of tables.values()) t.refs = [...new Set(t.refs.map((r) => (tables.
 const COMMENT = /^(?:\/\*\*?([\s\S]*?)\*\/|((?:\/\/[^\n]*\n?)+)|"""([\s\S]*?)"""|'''([\s\S]*?)'''|((?:#[^\n]*\n?)+))/;
 const BANNER = /^(copyright|licen[cs]e|spdx)|copyright\s*(\(c\)|©|\d{4})|©|all rights reserved|confidential|proprietary|licensed under|spdx-license|permission is hereby granted|this file is part of/i;
 // Comments for tools, not people: lint and type-check switches, editor modelines, coverage hints.
-const DIRECTIVE = /^(eslint|deno-lint|deno-fmt|tslint|jshint|jslint|biome-ignore|prettier-ignore|istanbul|c8|@ts-|ts-(no)?check|global |noinspection|pylint|mypy|type:|noqa|flake8|pragma|fmt:|-\*-|vim?:|@flow|@jsx|@refresh|@vitest-environment|@jest-environment)/; // lowercase, as tools write them: "Global …" is prose
+const DIRECTIVE = /^(eslint|deno-lint|deno-fmt|tslint|jshint|jslint|biome-ignore|prettier-ignore|istanbul|c8|@ts-|ts-(no)?check|global |noinspection|pylint|mypy|type:|noqa|flake8|pragma|fmt:|-\*-|vim?:|@flow|@jsx|@refresh|@vitest-environment|@jest-environment|phpcs:|phpstan-|psalm-)/; // lowercase, as tools write them: "Global …" is prose
 const DOC_TAG = /^@(description|file|fileoverview|overview)\b:?\s*/i;
 let summaryIgnore = null;
 try { if (model.summaryIgnore) summaryIgnore = new RegExp(model.summaryIgnore, "i"); }
 catch (e) { console.error(`summaryIgnore isn't a valid regex: ${e.message}`); process.exit(1); }
+// #[ORM\Entity( options: [ 'a' ] )]: code, though it starts like a # comment. Brackets nest, and strings may hold one.
+const PHP_STR = String.raw`'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"`;
+const phpBrackets = (depth) => String.raw`\[(?:[^\[\]'"]|${PHP_STR}${depth ? "|" + phpBrackets(depth - 1) : ""})*\]`;
+const PHP_ATTR = new RegExp(String.raw`^(?:[ \t]*#${phpBrackets(4)})+`, "gm");
+// defined( 'ABSPATH' ) || exit;  or  if ( ! defined( 'ABSPATH' ) ) exit;  (or { exit; }), with the comment that explains it,
+// after it on the same line or on the line above.
+const PHP_GUARD = /(?:^[ \t]*(?:\/\/|#)[^\n]*\b(?:(?:accessed|called|loaded) directly|direct (?:file )?access)\b[^\n]*\n)?^[ \t]*(?:!?\s*\\?defined\s*\([^)]*\)\s*(?:\|\||&&|or\b|and\b)\s*(?:exit|die)\b[^;]*;|if\s*\(\s*!\s*\\?defined\s*\([^)]*\)\s*\)\s*(?:\{[^}]*\}|(?:exit|die|return)\b[^;]*;))(?:[ \t]*(?:(?:\/\/|#)[^\n]*|\/\*[^\n]*?\*\/))?/gim;
 function summaryOf(f, text) {
   let body = text.replace(/^\s*(["']use (client|server)["'];?\s*)/, "");
   if (langOf(f) === "js") body = body.replace(/^\s*import[\s\S]*?from\s*["'][^"']+["'];?|^\s*import\s*["'][^"']+["'];?/gm, "");
   else if (langOf(f) === "rs") body = body.replace(/^\s*#!?\[[^\n]*\]\s*$/gm, "").replace(/^\s*(pub\s+)?(use|mod|extern\s+crate)\s[^;{]*;\s*$/gm, "");
   else if (langOf(f) === "go") body = body.replace(/^\/\/(go:build|\s*\+build|\s*Code generated)[^\n]*$/gm, "").replace(/^import\s*\([^)]*\)/m, "").replace(/^\s*(package|import)\s[^\n]*$/gm, "");
+  // PHP: the description sits on the class, below the open tag, declare(), namespace and use lines, attributes and the
+  // "direct access" guard WordPress files start with.
+  else if (langOf(f) === "php") body = body.replace(/^#![^\n]*\n/, "").replace(/^\s*<\?php\b/i, "").replace(PHP_ATTR, "").replace(PHP_GUARD, "").replace(/^\s*declare\s*\([^)]*\)\s*;|^\s*(namespace|use)\s[^;{]*(\{[^}]*\})?\s*;/gm, "");
   else body = body.replace(/^\s*(package|import|from)\s[^\n]*$/gm, "").replace(/^#![^\n]*$/m, "");
+  // A PHP docblock often opens with a line that only repeats the declaration ("Class OrderSync"): not a summary.
+  const label = langOf(f) === "php" ? /^(?:(?:abstract|final)\s+)?(?:class|interface|trait|enum)\s+[\w\\]+\.?$/i : null;
   // The run of comments at the top (annotations between them allowed), up to the first code.
   const blocks = [];
   for (let rest = body; blocks.length < 6; ) {
     rest = rest.replace(/^\s*(@\w+(\([^)]*\))?\s*)+(?=\/\*)/, "").trimStart();
     const m = rest.match(COMMENT);
     if (!m) break;
-    blocks.push((m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]).split("\n").map((l) => l.trim().replace(/^(\/\/+!?|\*|#+)\s?/, "")));
+    let ls = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]).split("\n").map((l) => l.trim().replace(/^(\/\/+!?|\*|#+)\s?/, "")).filter((l) => !label?.test(l.trim()));
+    // A WordPress plugin or theme header is a list of fields: its Description is the sentence.
+    if (label && ls.some((l) => /^(Plugin|Theme) Name:/i.test(l))) ls = [(ls.find((l) => /^Description:/i.test(l)) || "").replace(/^Description:\s*/i, "")];
+    blocks.push(ls);
     rest = rest.slice(m[0].length);
   }
   const flat = (ls) => ls.filter((l) => !/^[-=*#/_~+ ]+$/.test(l)).join(" ").replace(/\s+/g, " ").trim(); // no ----- rules
@@ -841,6 +967,7 @@ const DECL = {
   rs: /^\s*(pub(\([\w:\s]+\))?\s+)?((async|const|unsafe)\s+)*(fn|struct|enum|trait|impl|mod|type|static|const|macro_rules!)\b/,
   cpp: /^\s*(#\s*define\s+\w+|(template\s*<.*>\s*)?(class|struct|union|namespace|enum(\s+class)?|using)\s+\w+|[\w~][\w:*&<>, ]*\([^)]*\)\s*(const\s*)?[{;:])/,
   go: /^(func|type|var|const)\b/,
+  php: /^\s*((abstract|final|readonly)\s+)*(class|interface|trait|enum)\s+\w+|^\s*((public|protected|private|static|abstract|final)\s+)*function\s+&?\w+|^\s*namespace\s+[\w\\]+/,
 };
 function outline(f, text) {
   const re = DECL[langOf(f)] || DECL.js;
