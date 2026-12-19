@@ -112,6 +112,54 @@ const scenes = {
     await shot(page, "07-menu");
     await page.close();
   },
+  // The flow scenes need the example flow built first (see "Try it on the demo" in the README). The README's GIF:
+  //   ffmpeg -i <out>/flow.webm -vf "fps=12,scale=1100:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" docs/flow.gif
+  async flow() {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1760, height: 1080, deviceScaleFactor: 1 }); // wide enough for the graph beside the panel
+    await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
+    await pointer(page);
+    await page.goto(URL + "flows/borrow/index.html", { waitUntil: "networkidle0" });
+    await page.evaluate(() => localStorage.clear()); await page.reload({ waitUntil: "networkidle0" }); await sleep(1500);
+    const at = (sel) => page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    const go = async (sel, wait) => { const p = await at(sel); await page.mouse.move(p.x, p.y, { steps: 20 }); await sleep(300); await page.mouse.click(p.x, p.y); await sleep(wait); };
+    await page.mouse.move(900, 300);
+    await record(page, "flow", async () => {
+      await sleep(800);
+      await go('.edge[data-i="0"] .chip', 1600);                 // step 1 and its payload
+      for (let i = 0; i < 10; i++) { await page.keyboard.press("ArrowRight"); await sleep(1100); } // → through the steps
+      await go('.node[data-k="borrow"]', 1300);                  // the decision box: what it does, its code
+      await go("#body details summary", 2600);
+    });
+    await page.close();
+  },
+  async flowtag() {
+    const page = await fresh();
+    await dbl(page, "shelf", 1500);
+    await page.keyboard.press("f"); await sleep(1300);
+    // Website, Server and Database carry the borrow flow. Open the menu from Server's lower-left corner, so it drops
+    // below the row of boxes instead of covering their badges.
+    const r = await page.$eval('.n[data-id="server"]', (e) => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, b: b.bottom }; });
+    await page.mouse.click(r.x + 24, r.b - 10, { button: "right" }); await sleep(800);
+    const s = await page.$eval('.n[data-id="shelf"]', (e) => { const b = e.getBoundingClientRect(); return { y: b.y, b: b.bottom }; });
+    await page.screenshot({ path: join(OUT, "08-flow-badge.png"), clip: { x: 0, y: s.y - 40, width: W, height: s.b - s.y + 190 } });
+    await page.close();
+  },
 };
+// A visible pointer and click ripple for recordings (headless Chrome draws none)
+async function pointer(page) {
+  await page.evaluateOnNewDocument(() => addEventListener("DOMContentLoaded", () => {
+    const c = document.createElement("div");
+    c.innerHTML = '<svg width="26" height="30" viewBox="0 0 26 30"><path d="M3 2 L3 24 L9 18.5 L13 27.5 L17 25.8 L13 17 L21 17 Z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+    Object.assign(c.style, { position: "fixed", left: "0", top: "0", zIndex: 99999, pointerEvents: "none", transform: "translate(-200px,-200px)" });
+    document.body.appendChild(c);
+    addEventListener("mousemove", (e) => (c.style.transform = `translate(${e.clientX - 3}px,${e.clientY - 2}px)`), true);
+    addEventListener("mousedown", (e) => {
+      const r = document.createElement("div");
+      Object.assign(r.style, { position: "fixed", left: e.clientX - 18 + "px", top: e.clientY - 18 + "px", width: "36px", height: "36px", borderRadius: "50%", border: "2px solid #7fd3ff", zIndex: 99998, pointerEvents: "none", transition: "transform .45s ease-out, opacity .45s ease-out", transform: "scale(.3)" });
+      document.body.appendChild(r); requestAnimationFrame(() => { r.style.transform = "scale(1.3)"; r.style.opacity = "0"; }); setTimeout(() => r.remove(), 500);
+    }, true);
+  }));
+}
 for (const [k, f] of Object.entries(scenes)) if (!ONLY || ONLY.split(",").includes(k)) { await f(); console.log("done", k); }
 await browser.close(); server.close();

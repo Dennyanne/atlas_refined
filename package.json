@@ -1,6 +1,6 @@
 {
   "name": "atlas",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "See any codebase as nested boxes you open in place: app, then containers, then groups, then files, with arrows and gateways between them.",
   "type": "module",
   "private": true,
