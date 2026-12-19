@@ -16,8 +16,10 @@ leaving an open box merge at a gateway dot on its border, labelled with how they
 Hover for one line about any box. Drag boxes wherever you like; Atlas remembers where you put them.
 
 **See the database.** The datastore holds the real tables: columns, primary and foreign keys, and arrows from
-the code that uses each table. Reads Drizzle, JPA `@Entity`, SQL `CREATE TABLE`, Prisma, and Ecto schemas and migrations.
-Rust code links to its tables through SeaORM `table_name` and SQL in strings.
+the code that uses each table. Reads Drizzle, JPA `@Entity`, SQL `CREATE TABLE`, Prisma, and Ecto schemas and
+migrations, and `CREATE TABLE` in JS and Python strings (apps that create their tables from code). Raw SQL in JS,
+Python and Rust strings (`FROM loans`) links that file to the table. Rust code also links to its tables through
+SeaORM `table_name`.
 
 ![Database box with tables and foreign keys](docs/tables.png)
 
@@ -46,15 +48,8 @@ question (whole files for the most connected, outlines for the rest), with secre
 share the page with can read that code too. Build with `--no-source` to leave it out. Asking inside the page works when it's published as a
 Claude artifact (`/atlas` does this for you); anywhere else, "Copy for Claude Code" gives you a prompt to paste.
 
-**Follow one path.** `/flow the checkout` (or `/flow how a scheduled post gets published`) has Claude follow one real
-input through the code and draw it as a node graph: boxes are the stages, with the functions behind them; numbered
-arrows are the calls and replies in order, and each opens the payload it carries. Step through with the arrow keys
-and watch the data move. Missing pieces show as dashed boxes. On the atlas, boxes a flow passes through get a *flow*
-badge and a menu link to it, marked *old* once the code under the flow changes; `/flow` alone lists your flows and
-which need a refresh. Flows live in `.atlas/flows/<id>.json` beside the model, and you make them in Claude Code, not
-from the atlas page.
-
-![A flow: borrowing a book on Shelf, refused at the loan limit](docs/flow.png)
+**Follow one path.** `/flow the checkout` has Claude follow one real input through the code and draw it step by
+step, with what each step carries. New in 0.7.0: see [Flows](#flows-follow-one-path-through-the-code) below.
 
 **Watch it live.** `/atlas live` (or `node skills/atlas/serve.mjs <repo>`) opens the map from a small server on your
 machine. Save a file, or let Claude finish a turn, and the map rebuilds itself a moment later; the open page reloads
@@ -64,6 +59,54 @@ with the same boxes open and the same view. The server only answers this machine
 the diffs and your prompts on the Claude row, but never your local folder path. To keep everything on your machine, run
 `/atlas local` or set `"publish": false` in `.atlas/model.json`: you get the path to `atlas.html` instead.
 
+## Flows: follow one path through the code
+
+The atlas shows what the code *is*. A flow shows what *happens*. Claude takes one real input (a button press, a
+request, a scheduled job, a sync), follows it through the code in order, and draws every step with what it carries.
+Reach for one when you need to know how a feature works end to end: before changing it, while reviewing a change that
+crosses several modules, when a request ends up somewhere it shouldn't, or to show a new teammate around.
+
+![Stepping through a flow: each numbered step lights up with its payload, then the decision's code](docs/flow.gif)
+
+**Make one.** In Claude Code, inside a repo:
+
+```
+/flow the checkout
+/flow how a scheduled post gets published
+/flow the signup with "an email that's already registered"
+```
+
+Claude picks a real example: the one you give, or one from the repo's own tests, fixtures or seed data (never logs or
+production data). It reads the code the example actually goes through, writes `.atlas/flows/<id>.json`, builds the page
+and publishes it as a private Claude artifact, the same way `/atlas` does. Say you want it local and you get the path
+to the page instead. A flow works with or without an atlas; with one, Claude reuses the atlas's group names.
+
+**Read it.**
+
+- **Boxes** are the stages, named the way a person would ("Loan limits", not `checkLimit()`). Their colour says what
+  they are: entry or UI, code, the core logic the flow is about, a model call, a data store, an outside service.
+- **Numbered arrows** are the calls and replies, in the order they happen. Click a number to see its payload: the real
+  shape from the code (the JSON, the SQL, the event, the prompt), with this example's values.
+- **← →** step through the flow. A dot carries the data along each arrow.
+- **Click a box** to see what it does in this flow, its files, and the bodies of the functions behind it.
+- **Dashed boxes** are pieces that should exist and don't, and dotted arrows are steps that only happen sometimes.
+  Drag boxes to rearrange them; *Reset layout* puts them back.
+
+**On the atlas.** Boxes a flow passes through get a *flow ↗* badge that opens it, and their right-click menu lists
+*Open flow*. When a function under the flow changes, the badge turns into *flow · old*.
+
+![Atlas boxes with flow badges, and the right-click menu's Open flow item](docs/flow-badge.png)
+
+**Keep it current.** `/flow` on its own lists your flows: current, out of date, or never built. `/flow refresh <id>`
+has Claude read what changed in the functions under it and update the flow. Your arrangement of the boxes is kept
+as long as the boxes stay the same.
+
+**What a flow page holds.** The example, the payloads, and the bodies of the functions it shows, with secret-looking
+values masked. Anyone you share a published flow with can read that code. Flows live beside the model in
+`.atlas/flows/`: `<id>.json` is what Claude wrote, and `<id>/index.html` with `stamp.json` is what the build makes.
+In Pi the skill is `/skill:flow`; in OpenCode, link `skills/flow` as shown below. Neither publishes, so you get the
+path to the page.
+
 ## Install
 
 ```
@@ -71,7 +114,8 @@ the diffs and your prompts on the Claude row, but never your local folder path. 
 /plugin install atlas@atlas
 ```
 
-Then run `/atlas` in any repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, PHP, Elixir, Salesforce Apex and LWC). Run it again later to refresh the map and history.
+Then run `/atlas` in any repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, PHP, Elixir, Salesforce Apex
+and LWC), and `/flow` to follow one path through it. Run `/atlas` again later to refresh the map and history.
 
 Installing the plugin also turns on the Claude row. Start a new session afterwards, because hooks load when a
 session starts. From then on, each turn that changes code in a repo with an atlas (`.atlas/model.json`) is
@@ -152,10 +196,33 @@ you share it:
 the map, the code *Ask Claude* reads (secret-looking values masked), the diffs, and your prompts on the Claude row. Never
 your local folder path. Leave out the code with `--no-source` or `"source": false`, the diffs with `--no-diffs`, and the
 history with `--no-history`, and your prompts by turning off turns (`"turns": false`). To publish nothing at all, use `/atlas local` or `"publish": false`.
+`/flow` publishes the same way: the flow page, with the bodies of the functions it shows (secret-looking values
+masked). Ask for a local flow to keep it on your machine.
 
 **Reporting a security problem.** Please don't open a public issue. Use
 [Report a vulnerability](https://github.com/papapitufo/atlas/security/advisories/new) on the Security tab instead.
 
+
+## What Atlas reads
+
+Arrows come from the code itself, not from guesses. For each language:
+
+| Language | Arrows from | Also |
+|---|---|---|
+| JS / TS | relative imports; `paths` and `baseUrl` from the nearest `tsconfig.json`, or `jsconfig.json` in a JavaScript project, and the configs they `extend`; workspace packages | Drizzle and Prisma tables; `CREATE TABLE` and raw SQL in strings; Next.js route summaries |
+| Java / Kotlin / Groovy | `import`s, and classes of the same package named in the code | JPA `@Entity` tables |
+| Python | `import` and `from … import`, including `src/` layouts | `CREATE TABLE` and raw SQL in strings |
+| C / C++ | `#include`, beside the file first, then the include roots | |
+| Go | imports, through each `go.mod`; names used from the same package | |
+| Rust | `use` paths, `crate::` / `super::` / `self::`, per Cargo package and across workspace crates | SeaORM tables; SQL in strings |
+| PHP | `use` lines, names in the same namespace, fully qualified names, `require` / `include` paths | class docblocks and WordPress plugin headers as summaries |
+| Elixir | `alias` / `import` / `use` / `require`, `%Struct{}` and `Mod.fun()` calls, matched to each `defmodule`; remote components in HEEx; colocated and `embed_templates` templates | Ecto schemas and migrations; `@moduledoc` summaries |
+| Salesforce | Apex classes per package directory; LWC `c/…` and `@salesforce/apex/…` imports | |
+
+Outside services (Stripe, an AI API, a WordPress core class) are matched by the packages, hosts or text you list in
+the model. In a git repo, the files come from git: `.gitignore` decides what's build output, so a tracked
+`scripts/build/` stays on the map. Other file types can be placed with `"extensions"` in the model; they get no
+arrows. `skills/atlas/SKILL.md` has the details for each language.
 
 ## How it works
 
@@ -267,7 +334,7 @@ Thank you to everyone whose pull request made it in:
 - [@marospekarik](https://github.com/marospekarik): [#33](https://github.com/papapitufo/atlas/pull/33) Build: list files with git so a tracked build/ folder is mapped · [#34](https://github.com/papapitufo/atlas/pull/34) Build: read CREATE TABLE and raw SQL from JS and Python strings
 - [@LoyVanBeek](https://github.com/LoyVanBeek): [#32](https://github.com/papapitufo/atlas/pull/32) Port the OpenCode plugin to the V2 plugin API
 - [@stevenw1](https://github.com/stevenw1): [#36](https://github.com/papapitufo/atlas/pull/36) Record turns in repos that ignore the whole .atlas folder
-- [@epeicher](https://github.com/epeicher): [#43](https://github.com/papapitufo/atlas/pull/43) Read path aliases from jsconfig.json
+- [@epeicher](https://github.com/epeicher): [#43](https://github.com/papapitufo/atlas/pull/43) Read path aliases from jsconfig.json · [#44](https://github.com/papapitufo/atlas/pull/44) Read PHP: arrows, summaries and outlines
 <!-- contributors:end -->
 
 Every merged pull request gets its author a place here, kept up to date by a workflow after each merge. Changes also

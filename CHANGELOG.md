@@ -5,22 +5,38 @@ update, so raise it with every release (see "Releasing" in the README).
 
 ## Unreleased
 
-- **`/flow`: one path through the code, step by step.** A second skill draws a real input's path (a request, a turn,
-  a job) as a node graph: stages with their function bodies, numbered calls and replies with the payload each
-  carries, ← → stepping with the data moving, missing pieces as dashed boxes, draggable boxes. ELK lays it out.
-  Function bodies come from Java, Kotlin, JS/TS, Python, Go, Rust and other brace languages, with secrets masked.
-  Atlas boxes a flow passes through get a *flow* badge and menu link, marked *old* when a function under the flow
-  changes. Flows are made in Claude Code with `/flow`, not from the atlas.
+## 0.7.0 - 2026-12-19
+
+- **`/flow`: one path through the code, step by step.** A second skill follows one real input (a request, a button
+  press, a job) through the code and draws it as a node graph: stages with the function bodies behind them, numbered
+  calls and replies with the payload each carries, ← → stepping with the data moving, missing pieces as dashed boxes,
+  draggable boxes. Function bodies come from Java, Kotlin, JS/TS, Python, Go, Rust and other brace languages, with
+  secrets masked. Atlas boxes a flow passes through get a *flow* badge and an *Open flow* menu item, marked *old* when
+  a function under the flow changes. `/flow` alone lists your flows and which are out of date. See "Flows" in the
+  README.
 - **Live atlas.** `/atlas live` (`skills/atlas/serve.mjs`) serves the page on 127.0.0.1, rebuilds it when files
   change, and the open page reloads with the same boxes open and the same view. Only `.atlas/` is served.
-- Secret masking moved to `skills/atlas/redact.mjs`, shared by both builders.
-
+- **PHP** (#44, by epeicher). Classes, interfaces, traits and enums are found by the name they declare, so PSR-4,
+  classmaps and WordPress `class-foo.php` files resolve without `composer.json`. Arrows come from `use` lines, names
+  in the same namespace, fully qualified names and `require` / `include` paths. Class docblocks and WordPress plugin
+  headers become summaries. Outside classes such as `WP_*` and `Stripe\**` reach outside services.
+- **OpenCode** (#27, by kanalia7355). The atlas skill and a plugin that records OpenCode's turns on the second row.
+  Ported to OpenCode's V2 plugin API (#32, by LoyVanBeek), and sessions are marked open before the lookup (#35,
+  by shiwng).
+- **Groovy** (#39, by vpatel85). `.groovy` files get arrows the way Java and Kotlin do.
+- **Tables from code** (#34, by marospekarik). `CREATE TABLE` in JS and Python strings becomes a table, and raw SQL
+  in those files (`FROM loans`) links them to it.
+- **Files come from git** (#33, by marospekarik). In a git repo, `.gitignore` decides what's build output, so a
+  tracked `scripts/build/` folder is mapped.
+- **`jsconfig.json` aliases** (#43, by epeicher). A JavaScript project's path aliases resolve like `tsconfig.json`'s.
 - **Turning off the Claude row** (#37). Set `"turns": false` in `.atlas/model.json` (shared with the repo) or run
   `git config atlas.turns false` (one clone, or `--global`) and the hook stops keeping snapshots and prompts. The page
   shows no turns. Plugin updates keep the setting.
-
+- **Contributors in the README.** Everyone whose pull request was merged, with their PRs.
+- **Fix:** turns are recorded in repos that ignore the whole `.atlas` folder (#36, by stevenw1).
 - **Fix:** a turn that changed a file without changing its size, in the same second as the last commit or `git add`,
   is recorded again. It could be dropped when the turn ended in a later second (#29).
+- Secret masking moved to `skills/atlas/redact.mjs`, shared by both builders.
 
 ## 0.6.0 - 2026-12-12
 
