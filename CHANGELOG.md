@@ -5,6 +5,16 @@ update, so raise it with every release (see "Releasing" in the README).
 
 ## Unreleased
 
+- **`/flow`: one path through the code, step by step.** A second skill draws a real input's path (a request, a turn,
+  a job) as a node graph: stages with their function bodies, numbered calls and replies with the payload each
+  carries, ← → stepping with the data moving, missing pieces as dashed boxes, draggable boxes. ELK lays it out.
+  Function bodies come from Java, Kotlin, JS/TS, Python, Go, Rust and other brace languages, with secrets masked.
+  Atlas boxes a flow passes through get a *flow* badge and menu link, marked *old* when a function under the flow
+  changes. Flows are made in Claude Code with `/flow`, not from the atlas.
+- **Live atlas.** `/atlas live` (`skills/atlas/serve.mjs`) serves the page on 127.0.0.1, rebuilds it when files
+  change, and the open page reloads with the same boxes open and the same view. Only `.atlas/` is served.
+- Secret masking moved to `skills/atlas/redact.mjs`, shared by both builders.
+
 - **Turning off the Claude row** (#37). Set `"turns": false` in `.atlas/model.json` (shared with the repo) or run
   `git config atlas.turns false` (one clone, or `--global`) and the hook stops keeping snapshots and prompts. The page
   shows no turns. Plugin updates keep the setting.

@@ -93,6 +93,11 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-se
 .n.chg{border-color:var(--acc);box-shadow:0 0 0 calc(1px + var(--heat,0) * 4px) color-mix(in srgb,var(--acc) calc(25% + var(--heat,0) * 45%),transparent)}
 .n.chg.open{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--acc) 50%,transparent)}
 .n.added{border-style:dashed;border-width:1.5px}
+.n .fl{text-decoration:none;cursor:pointer;position:absolute;right:8px;top:7px;font:600 11px/1 Inter,sans-serif;font-style:normal;color:var(--mute);background:var(--card);border:1px solid color-mix(in srgb,var(--line) 45%,transparent);padding:2px 5px;border-radius:9px}
+.n .fl.old{color:var(--acc);border-color:var(--acc)}
+.n a.fl:hover,.n a.fl:focus-visible{color:var(--ink);border-color:var(--ink);outline:none}
+#menu a{display:block;font:14px Inter,sans-serif;color:var(--ink);text-decoration:none;border-radius:6px;padding:9px 10px}
+#menu a:hover,#menu a:focus-visible{background:color-mix(in srgb,var(--tint) 8%,transparent);outline:none}
 .n .d{position:absolute;right:8px;bottom:5px;font:600 11px/1 Inter,sans-serif;font-style:normal;color:var(--acc);font-variant-numeric:tabular-nums;background:var(--card);padding:2px 4px;border-radius:4px}
 .n.open > .d{top:12px;bottom:auto;right:12px}
 .k-file.chg{overflow:visible}
@@ -313,7 +318,19 @@ function nodeHTML(n) {
   if (chg?.has(n.id)) return `<b>${esc(fileLabel(n))}</b>${n.kind === "file" || n.kind === "actor" ? "" : `<span class="s">${esc(n.summary)}</span>`}${chgHTML(n.id)}`;
   const count = canOpen(n.id) && !isOpen(n.id) ? `<i class="c">${n.tables ? n.tables + " tables" : kilo(n.files || kids.get(n.id).length)}</i>` : "";
   const sum = n.kind === "file" || n.kind === "actor" ? "" : `<span class="s">${esc(n.summary)}</span>`;
-  return `<b>${esc(fileLabel(n))}</b>${sum}${count}`;
+  return `<b>${esc(fileLabel(n))}</b>${sum}${count}${flowBadge(n)}`;
+}
+// Flows (/flow) that pass through this box: a small badge, marked when the code under one changed since it was drawn.
+const flowsOf = (n) => (n.flows || []).map((i) => D.flows?.[i]).filter(Boolean);
+function flowBadge(n) {
+  if (n.kind === "file" || isOpen(n.id)) return "";
+  const fs_ = flowsOf(n); if (!fs_.length) return "";
+  const old = fs_.some((f) => f.stale), one = fs_.length === 1 && fs_[0].url;
+  const label = `${fs_.length === 1 ? "flow" : fs_.length + " flows"}${old ? " · old" : ""}`;
+  const title = esc(fs_.map((f) => f.title + (f.stale ? " (out of date)" : "")).join(", "));
+  // one flow with a page: the badge opens it; otherwise the right-click menu lists them
+  return one ? `<a class="fl${old ? " old" : ""}" href="${esc(fs_[0].url)}" target="_blank" rel="noopener" title="Open: ${title}">${label} ↗</a>`
+    : `<i class="fl${old ? " old" : ""}" title="${title}">${label}</i>`;
 }
 function renderNodes() {
   const live = new Set();
@@ -329,6 +346,7 @@ function renderNodes() {
       if (par && n.parent !== D.root) Object.assign(el.style, { left: par.x + 20 + "px", top: par.y + 50 + "px", width: r.w + "px", height: r.h + "px" });
     }
     const cg = chg?.get(id);
+  const fl = flowsOf(n).map((f) => `Flow: ${esc(f.title)}${f.stale ? " (out of date)" : ""}`).join("<br>");
     el.style.setProperty("--heat", cg ? Math.min(1, Math.log10(1 + cg.add + cg.del) / Math.log10(1 + chgMax)).toFixed(2) : 0);
     el.className = `n k-${n.kind}${cg ? " chg" : ""}${cg?.added ? " added" : ""}${isOpen(id) ? " open" : ""}${canOpen(id) && !isOpen(id) ? " can" : ""}${fresh ? " new" : ""}${sel === id ? " sel" : ""}`;
     el.style.zIndex = chains.get(id).length;
@@ -490,7 +508,7 @@ function toggle(id) {
 const pts = new Map(); let dragged = false, last = null, pinch = null, moving = null;
 const below = (id) => [...pos.keys()].filter((x) => chains.get(x).includes(id));
 stage.addEventListener("pointerdown", (ev) => {
-  if (ev.button !== 0) return;
+  if (ev.button !== 0 || ev.target.closest?.("a.fl")) return; // a flow badge is a link: let it open
   hideMenu();
   pts.set(ev.pointerId, ev); stage.setPointerCapture(ev.pointerId); dragged = false; last = { x: ev.clientX, y: ev.clientY }; moving = null;
   const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".n");
@@ -565,7 +583,7 @@ function showTip(id) {
   const how = canOpen(id) ? (isOpen(id) ? "Double-click to close" : "Double-click to open") : "";
   const cg = chg?.get(id);
   const cgHTML = cg ? `<div class="m">${[...cg.files.values()].slice(0, 8).map((f) => `${f.st === "A" ? "new " : f.st === "D" ? "deleted " : ""}${esc(f.p.split("/").pop())} +${f.add} −${f.del}`).join("<br>")}${cg.files.size > 8 ? `<br>…and ${cg.files.size - 8} more` : ""}</div>` : "";
-  tip.innerHTML = cgHTML ? `<b>${esc(n.name)}</b><div class="m">+${cg.add} −${cg.del} in ${cg.files.size} file${cg.files.size === 1 ? "" : "s"}${n.kind === "file" ? " · Double-click for the diff" : ""}</div>${cgHTML}` : `<b>${esc(n.name)}</b>${n.summary ? `<p>${esc(n.summary)}</p>` : ""}${where || meta || how ? `<div class="m">${[meta, how].filter(Boolean).map(esc).join(" · ")}</div>${where}` : ""}`;
+  tip.innerHTML = cgHTML ? `<b>${esc(n.name)}</b><div class="m">+${cg.add} −${cg.del} in ${cg.files.size} file${cg.files.size === 1 ? "" : "s"}${n.kind === "file" ? " · Double-click for the diff" : ""}</div>${cgHTML}` : `<b>${esc(n.name)}</b>${n.summary ? `<p>${esc(n.summary)}</p>` : ""}${where || meta || how ? `<div class="m">${[meta, how].filter(Boolean).map(esc).join(" · ")}</div>${where}` : ""}${fl ? `<div class="m">${fl}</div>` : ""}`;
   tip.classList.add("on");
 }
 stage.addEventListener("pointerleave", () => { tipFor = null; tip.classList.remove("on"); });
@@ -811,7 +829,8 @@ const PRESETS = [
 function openMenu(id, x, y) {
   const btn = (label, act) => `<button type="button" role="menuitem" data-act="${act}">${label}</button>`;
   const changed = chg?.has(id), isFile = N.get(id).kind === "file";
-  menu.innerHTML = `<div class="h">${esc(N.get(id).name)}</div>` + (changed && isFile ? btn("Show the diff", "diff") : "") + (changed && sampler ? btn("Explain this change", "chg") : "") + (changed ? btn("Tour these changes", "tour") : "") + (sampler ? PRESETS.map((p, i) => btn(p[0], "p" + i)).join("") + btn("Ask a question…", "ask") : "") + btn("Copy for Claude Code", "copy");
+  menu.innerHTML = `<div class="h">${esc(N.get(id).name)}</div>` + (changed && isFile ? btn("Show the diff", "diff") : "") + (changed && sampler ? btn("Explain this change", "chg") : "") + (changed ? btn("Tour these changes", "tour") : "") + (sampler ? PRESETS.map((p, i) => btn(p[0], "p" + i)).join("") + btn("Ask a question…", "ask") : "") + btn("Copy for Claude Code", "copy")
+    + flowsOf(N.get(id)).filter((f) => f.url).map((f) => `<a role="menuitem" href="${esc(f.url)}" target="_blank" rel="noopener">Open flow: ${esc(f.title)}${f.stale ? " (out of date)" : ""}</a>`).join("");
   menu.dataset.id = id; menu.classList.add("on");
   menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + "px"; menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + "px";
   menu.querySelector("button")?.focus();
@@ -822,6 +841,7 @@ stage.addEventListener("contextmenu", (ev) => {
   openMenu(el ? el.dataset.id : D.root, ev.clientX, ev.clientY);
 });
 menu.addEventListener("click", async (ev) => {
+  if (ev.target.closest("a")) { hideMenu(); return; } // "Open flow": the link opens it
   const act = ev.target.closest("button")?.dataset.act; if (!act) return;
   const id = menu.dataset.id; hideMenu();
   if (act === "copy") {
@@ -877,10 +897,29 @@ document.getElementById("askF").addEventListener("submit", (ev) => { ev.preventD
 document.getElementById("askX").onclick = () => { ctrl?.abort(); ask.classList.remove("on"); };
 addEventListener("keydown", (ev) => { if (ev.key === "Escape") { hideMenu(); if (diffBox.classList.contains("on")) diffBox.classList.remove("on"); else if (cur && !sel) setSpan(null); } });
 
+// Live atlas (serve.mjs on this machine): reload when the page is rebuilt, keeping the open boxes and the view.
+const LIVE = location.protocol === "http:" && /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname) && typeof EventSource === "function";
+const LIVE_KEY = "atlas-live:" + D.name;
+let resumed = null;
+if (LIVE) try {
+  resumed = JSON.parse(sessionStorage.getItem(LIVE_KEY) || "null"); sessionStorage.removeItem(LIVE_KEY);
+  if (resumed) open = new Set([D.root, ...resumed.open.filter((id) => N.has(id))]);
+} catch { resumed = null; }
 (async () => {
   pos = await layout();
   document.getElementById("load").remove();
-  renderNodes(); fitAll(); paintSelection();
+  renderNodes();
+  if (resumed?.cam) { cam = resumed.cam; applyCam(false); flash("Updated from the latest code"); } else fitAll();
+  paintSelection();
+  if (LIVE) {
+    const es = new EventSource("/__atlas/events");
+    es.addEventListener("building", () => flash("Code changed: updating the map…"));
+    es.addEventListener("failed", () => flash("Couldn't rebuild the map. See the terminal running the live atlas."));
+    es.addEventListener("change", () => {
+      try { sessionStorage.setItem(LIVE_KEY, JSON.stringify({ open: [...open], cam })); } catch {}
+      location.reload();
+    });
+  }
 })();
 }
 </script>
