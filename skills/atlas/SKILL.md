@@ -69,6 +69,12 @@ Files in this skill's folder (the base directory shown when this skill loads):
 6. **Reply in three lines or fewer:** the link, the top level in one sentence, and anything you couldn't place
    or weren't sure of. No walkthrough. The page is the explanation.
 
+**Live:** when the person asks for `/atlas live`, a live map, or a page that updates as they work, run
+`node <skill dir>/serve.mjs <repo>` in the background (after a build, if there's no `atlas.html` yet) and give them
+the URL it prints, in one line. It serves `<repo>/.atlas` on 127.0.0.1 only, rebuilds a moment after files change
+(`.git`, `.atlas`, `node_modules` and build folders ignored), and open pages reload keeping their open boxes and view.
+It never publishes. `--no-build` only reloads when something else rebuilds the page; `--port N` picks the port.
+
 **History:** the build also reads the last 100 commits (first parent) unless `--no-history`; change the range
 with `--commits N` or `--since YYYY-MM-DD`. The page gets a timeline: pick a commit or drag across a range to
 light up what changed, see arrows that appeared or went away, and open just the changed boxes. Diffs go to

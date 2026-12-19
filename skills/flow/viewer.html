@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>/*__TITLE__*/</title>
+<meta name="claude:search" content="/*__SEARCH__*/">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@600&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0e18);--ink:light-dark(#14110f,#ecebf2);--mute:light-dark(#6b6f7a,#9a9db0);--line:light-dark(#b9bdc7,#444860);
+--card:light-dark(#fff,#151726);--box:light-dark(#f4f5f8,#12131f);--llm:light-dark(#1d2bd8,#8d96ff);--model:light-dark(#b0570a,#f2a65a);--core:light-dark(#0f7a4a,#4fd39a);
+--store:light-dark(#7048e8,#b197fc);--hot:light-dark(#d6336c,#ff7aa8);--in:light-dark(#0a7ea4,#4cc9f0);--pw:min(600px,100vw)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1400px;margin:0 auto;padding:32px 16px 48px;transition:margin .2s}
+@media(min-width:1100px){body.open main{margin-right:var(--pw)}}
+@media(prefers-reduced-motion:reduce){main,#side{transition:none}}
+h1{font:600 clamp(30px,5vw,44px)/1.05 Spectral,Georgia,serif;margin:0 0 18px}
+.prompt{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:15px;background:var(--box)}
+.card small{display:block;color:var(--mute);font-size:13px}
+.bubble{background:var(--llm);color:#fff;border-radius:16px 16px 4px 16px;padding:10px 16px;font:600 20px/1.2 Inter,sans-serif;white-space:pre-wrap}
+.note{font-size:13px;color:var(--mute);margin:0 0 14px;max-width:80ch}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;font-size:13px;color:var(--mute);margin-bottom:10px}
+.bar i{display:inline-block;width:12px;height:12px;border-radius:3px;border:2px solid;vertical-align:-2px;margin-right:5px}
+.bar .sp{flex:1}
+button{font:600 14px Inter,sans-serif;min-width:44px;min-height:40px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--box);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:2px solid var(--hot)}
+.scroll{overflow-x:auto}
+#wait{padding:40px 0}
+svg{display:block;max-width:none;height:auto;color:var(--ink);touch-action:pan-y;margin:0 auto}
+svg text{font-family:Inter,sans-serif;user-select:none}
+.cont rect{fill:var(--box);stroke:var(--line)}
+.ct{font-size:13px;font-weight:600;fill:var(--mute);paint-order:stroke;stroke:var(--box);stroke-width:5px;stroke-linejoin:round;pointer-events:none}
+.cont.core rect{stroke:var(--core)}.ct.core{fill:var(--core)}
+.node{cursor:grab;touch-action:none}.node.drag{cursor:grabbing}
+.node rect{fill:var(--card);stroke:currentColor;stroke-width:1.6}
+.node .ti{font-size:15px;font-weight:600;fill:currentColor}
+.node .su{font-size:12px;fill:var(--mute)}
+.node.entry rect,.node.llm rect{stroke-width:2.8}
+.node.llm{color:var(--llm)}.node.model{color:var(--model)}.node.core{color:var(--core)}.node.store{color:var(--store)}.node.external{color:var(--mute)}
+.node.missing{color:var(--mute)}.node.missing rect{stroke-dasharray:6 5;fill:var(--bg)}
+.node.shadow{opacity:.6}
+.node:hover rect{stroke-width:3}
+.node:focus{outline:none}.node:focus-visible rect{stroke:var(--hot)}
+.edge{cursor:pointer}
+.edge path{fill:none;stroke:var(--line);stroke-width:2}
+.edge .hit{stroke:transparent;stroke-width:14}
+.edge.maybe path.v{stroke-dasharray:6 5}
+.edge.reply path.v{stroke:var(--llm)}
+.edge .chip{fill:var(--card);stroke:var(--line);stroke-width:1.2}
+.edge .num{fill:var(--ink)}
+.edge .numt{fill:var(--bg);font:600 11px Inter,sans-serif}
+.edge .lab{font:12px "JetBrains Mono",ui-monospace,monospace;fill:var(--ink)}
+.edge.reply .num{fill:var(--llm)}.edge.maybe .num{fill:var(--mute)}
+.edge:hover path.v,.edge.on path.v{stroke:var(--hot);stroke-width:3}
+.edge:hover .chip,.edge.on .chip{stroke:var(--hot);stroke-width:2}
+.edge.on .num{fill:var(--hot)}
+.edge:focus{outline:none}.edge:focus-visible .chip{stroke:var(--hot);stroke-width:3}
+svg.dim .edge:not(.lit):not(.on),svg.dim .node:not(.lit):not(.sel),svg.dim .cont,svg.dim .titles{opacity:.18}
+.node.sel rect{stroke:var(--hot);stroke-width:3.5}
+.node.src rect{stroke:var(--hot);stroke-width:3.5}.node.dst rect{stroke:var(--in);stroke-width:3.5}
+.edge path.flow{stroke:var(--hot);stroke-width:3.5;stroke-dasharray:10 10;animation:flow .7s linear infinite}
+.edge .dot{fill:var(--hot);stroke:var(--card);stroke-width:2}
+@keyframes flow{to{stroke-dashoffset:-20}}
+@media(prefers-reduced-motion:reduce){.edge path.flow{animation:none;stroke-dasharray:none}}
+.edge.lit.out path.v{stroke:var(--hot);stroke-width:3}.edge.lit.in path.v{stroke:var(--in);stroke-width:3}
+.edge.lit .chip{stroke-width:2}.edge.lit.out .chip{stroke:var(--hot)}.edge.lit.in .chip{stroke:var(--in)}
+#side{position:fixed;top:0;right:0;bottom:0;width:var(--pw);display:flex;flex-direction:column;background:var(--card);border-left:1px solid var(--line);box-shadow:-10px 0 40px rgba(0,0,0,.25);z-index:5;transform:translateX(105%);transition:transform .2s}
+body.open #side{transform:none}
+#side header{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+#side h2{margin:0;font:600 17px/1.25 Inter,sans-serif;flex:1}
+#side h2 small{display:block;font-weight:400;color:var(--mute);font-size:13px;margin-top:2px}
+#body{overflow:auto;padding:4px 14px 24px;flex:1}
+#body h3{font:600 12px Inter,sans-serif;color:var(--mute);margin:16px 0 6px}
+#body p{margin:6px 0;font-size:14px}
+#body .desc{font-size:16px;line-height:1.55;margin:14px 0 4px}
+#body .tag{font-size:12px;color:var(--mute)}
+.files{margin:0;padding:0;list-style:none;font:12.5px "JetBrains Mono",ui-monospace,monospace}
+.files li{padding:3px 0;overflow-wrap:anywhere}
+details{border:1px solid var(--line);border-radius:10px;margin:8px 0;background:var(--box)}
+summary{cursor:pointer;padding:9px 12px;font:13px "JetBrains Mono",ui-monospace,monospace;list-style-position:inside}
+summary b{font-weight:600}summary span{color:var(--mute)}
+pre{margin:0;padding:10px 12px 14px;overflow:auto;font:12px/1.5 "JetBrains Mono",ui-monospace,monospace;white-space:pre;tab-size:4;border-top:1px solid var(--line);max-height:60vh}
+pre.wrap{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:10px;background:var(--box);max-height:none}
+pre .k{color:var(--llm)}pre .c{color:var(--mute);font-style:italic}pre .s{color:var(--core)}
+.verdict{margin-top:22px;font:600 19px/1.35 Spectral,Georgia,serif}
+.verdict span{color:var(--core)}
+</style>
+</head>
+<body>
+<main>
+<h1>/*__TITLE__*/</h1>
+<div class="prompt" id="ex"></div>
+<p class="note" id="note"></p>
+<div class="bar" id="legend"></div>
+<p class="note" id="wait">Laying out the graph…</p>
+<div class="scroll"><svg id="g" role="img" aria-label="Flow graph with numbered, clickable edges carrying payloads and draggable boxes."></svg></div>
+<p class="verdict" id="foot"></p>
+</main>
+
+<aside id="side" aria-label="Details">
+ <header>
+  <button id="prev" type="button" aria-label="Previous step">←</button>
+  <h2 id="ptitle"></h2>
+  <button id="next" type="button" aria-label="Next step">→</button>
+  <button id="close" type="button" aria-label="Close">✕</button>
+ </header>
+ <div id="body"></div>
+</aside>
+<script>const FLOW=/*__FLOW__*/null</script>
+<script src="https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js"></script>
+<script>
+{
+const F=FLOW,$=id=>document.getElementById(id),svg=$("g");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const KINDS={entry:["entry / UI","var(--ink)"],code:["code","var(--ink)"],core:[F.coreLabel||"core logic","var(--core)"],llm:["LLM call","var(--llm)"],model:["small model","var(--model)"],store:["data store","var(--store)"],external:["outside service","var(--mute)"],missing:["missing","var(--mute)"]};
+const nodes=Object.fromEntries(F.nodes.map(n=>[n.id,n]));
+const E=F.edges.map((e,i)=>({...e,i,n:e.n??String(i+1)}));
+const ends=E.map(e=>[e.from,e.to]);
+// head
+const ex=F.example||{};
+$("ex").innerHTML=(ex.context?`<div class="card"><small>${esc(ex.context.label||"")}</small>${esc(ex.context.text)}</div>`:"")+(ex.input?`<div class="bubble">${esc(ex.input)}</div>`:"");
+$("note").textContent=[ex.note,"Numbers are the order things happen. Click a number for its payload. Click a box to see what it does, its code, and its edges (out · in). Drag a box to move it; ← → step through."].filter(Boolean).join(" ");
+const used=new Set(F.nodes.map(n=>n.kind||"code"));
+$("legend").innerHTML=Object.entries(KINDS).filter(([k])=>used.has(k)).map(([k,[l,c]])=>`<span><i style="border-color:${c}${k==="missing"?";border-style:dashed":""}"></i>${esc(l)}</span>`).join("")+
+ (E.some(e=>e.style==="reply")?`<span><i style="border-color:var(--llm);border-radius:0;height:0;border-width:1px 0;width:16px"></i>replies</span>`:"")+
+ (E.some(e=>e.style==="maybe")?`<span><i style="border-color:var(--mute);border-radius:0;height:0;border-width:1px 0;border-style:dashed;width:16px"></i>only sometimes</span>`:"")+
+ `<span class="sp"></span><button id="reset" type="button">Reset layout</button>`;
+$("foot").innerHTML=esc(F.footer||"").replace(/\*([^*]+)\*/g,"<span>$1</span>");
+// sizes from the real fonts
+const cv=document.createElement("canvas").getContext("2d");
+const tw=(t,font)=>{cv.font=font;return cv.measureText(t).width};
+const size={},measure=()=>{for(const n of F.nodes){const w=Math.max(tw(n.name,"600 15px Inter"),n.line?tw(n.line,"12px Inter"):0)+34;size[n.id]=[Math.round(Math.min(300,Math.max(170,w))),n.line?56:44]}};
+const chipW=e=>Math.round(tw(e.label,'12px "JetBrains Mono"')+30);
+// layout
+let home={},homeEdge=[],homeCont={},GW=800,GH=600;
+const sig=(()=>{let h=0;for(const c of JSON.stringify([F.nodes.map(n=>n.id),E.map(e=>e.from+">"+e.to)]))h=(h*31+c.charCodeAt(0))|0;return(h>>>0).toString(36)})();
+const KEY=`flow-layout:${F.id}:${sig}`;
+let pos={};
+const save=()=>{try{const m={};for(const k in pos)if(moved(k))m[k]=pos[k];localStorage.setItem(KEY,JSON.stringify(m))}catch(e){}};
+const moved=k=>pos[k][0]!==home[k][0]||pos[k][1]!==home[k][1];
+async function layout(){
+ measure();
+ const grouped=new Set(),groups=F.groups||[];
+ const leaf=n=>({id:n.id,width:size[n.id][0],height:size[n.id][1]});
+ const inGroup=n=>groups.some(g=>g.id===n.group)?n.group:null;
+ const edgeOf=e=>({id:"e"+e.i,sources:[e.from],targets:[e.to],labels:[{text:e.label,width:chipW(e),height:24}]});
+ // an edge lives in the box that holds both its ends: ELK gives its points relative to that box
+ const home_=e=>{const a=inGroup(nodes[e.from]),b=inGroup(nodes[e.to]);return a&&a===b?a:null};
+ const flat=F.groupLayout!=="boxes";
+ const children=flat?F.nodes.map(leaf):[...groups.map(g=>{const ks=F.nodes.filter(n=>n.group===g.id);ks.forEach(n=>grouped.add(n.id));
+   return{id:"g:"+g.id,layoutOptions:{"elk.padding":"[top=42,left=20,bottom=20,right=20]"},children:ks.map(leaf),edges:E.filter(e=>home_(e)===g.id).map(edgeOf)}}).filter(g=>g.children.length),
+  ...F.nodes.filter(n=>!grouped.has(n.id)).map(leaf)];
+ const graph={id:"root",layoutOptions:{"elk.algorithm":"layered","elk.direction":F.direction||"DOWN","elk.hierarchyHandling":"INCLUDE_CHILDREN","elk.edgeRouting":"ORTHOGONAL",
+  "elk.layered.spacing.nodeNodeBetweenLayers":"64","elk.spacing.nodeNode":"44","elk.spacing.edgeNode":"22","elk.spacing.edgeEdge":"14","elk.spacing.edgeLabel":"4",
+  "elk.layered.spacing.edgeNodeBetweenLayers":"22","elk.layered.spacing.edgeEdgeBetweenLayers":"12","elk.edgeLabels.placement":"CENTER","elk.layered.edgeLabels.sideSelection":"SMART_DOWN",
+  "elk.layered.considerModelOrder.strategy":"NODES_AND_EDGES","elk.layered.cycleBreaking.strategy":"MODEL_ORDER","elk.layered.nodePlacement.strategy":"NETWORK_SIMPLEX",
+  "elk.padding":"[top=24,left=24,bottom=24,right=24]",
+  ...(F.layout||{})},
+  children,edges:E.filter(e=>flat||!home_(e)).map(edgeOf)};
+ const r=await new ELK().layout(graph);
+ GW=r.width;GH=r.height;
+ // ELK gives each box relative to its parent, and each edge relative to the box it was put in
+ const off={root:[0,0]};
+ const walk=(n,ox,oy)=>{off[n.id]=[ox,oy];for(const c of n.children||[]){const x=ox+c.x,y=oy+c.y;
+  if(c.id.startsWith("g:"))homeCont[c.id.slice(2)]=[x,y,c.width,c.height];else home[c.id]=[x+c.width/2,y+c.height/2];walk(c,x,y)}};
+ walk(r,0,0);
+ (function col(n){const[ox,oy]=off[n.id];for(const e of n.edges||[]){const i=+e.id.slice(1),s=e.sections?.[0];if(!s)continue;const l=e.labels?.[0];
+  homeEdge[i]={pts:[s.startPoint,...(s.bendPoints||[]),s.endPoint].map(p=>[ox+p.x,oy+p.y]),c:l?[ox+l.x+l.width/2,oy+l.y+l.height/2]:null}}
+  for(const c of n.children||[])col(c)})(r);
+ let saved={};try{saved=JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){}
+ for(const k in home)pos[k]=Array.isArray(saved[k])?saved[k]:[...home[k]];
+}
+// an edge between moved boxes: simple elbows from the facing sides
+const route=i=>{const[a,b]=ends[i],h=homeEdge[i];
+ if(h&&!moved(a)&&!moved(b))return{pts:h.pts,c:h.c||mid(h.pts)};
+ const[ax,ay]=pos[a],[bx,by]=pos[b],[aw,ah]=size[a],[bw,bh]=size[b],o=(i%2?1:-1)*8;let pts;
+ const gx=Math.abs(bx-ax)-(aw+bw)/2,gy=Math.abs(by-ay)-(ah+bh)/2;
+ if(gx>gy){const sx=ax+Math.sign(bx-ax)*aw/2,tx=bx-Math.sign(bx-ax)*bw/2,S=[sx,ay+o],T=[tx,by+o],mx=(sx+tx)/2+o;pts=[S,[mx,S[1]],[mx,T[1]],T]}
+ else{const sy=ay+Math.sign(by-ay||1)*ah/2,ty=by-Math.sign(by-ay||1)*bh/2,S=[ax+o,sy],T=[bx+o,ty],my=(sy+ty)/2+o;pts=[S,[S[0],my],[T[0],my],T]}
+ const c=mid(pts);c[1]+=i%2?13:-13;return{pts,c}};
+const mid=pts=>{let best=-1,c=[...pts[0]];for(let j=1;j<pts.length;j++){const[p,q]=[pts[j-1],pts[j]],len=Math.abs(p[0]-q[0])+Math.abs(p[1]-q[1]);if(len>best){best=len;c=[(p[0]+q[0])/2,(p[1]+q[1])/2]}}return c};
+// A group's outline: one rectangle round its boxes when that covers no other box, else the fewest pieces that don't
+const PADX=16,PADT=30,PADB=14;
+const rectOf=k=>[pos[k][0]-size[k][0]/2,pos[k][1]-size[k][1]/2,pos[k][0]+size[k][0]/2,pos[k][1]+size[k][1]/2];
+const padded=([x0,y0,x1,y1])=>[x0-PADX,y0-PADT,x1+PADX,y1+PADB];
+const hits=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3];
+const contRects=g=>{const ks=F.nodes.filter(n=>n.group===g.id).map(n=>n.id);if(!ks.length)return[];
+ if(homeCont[g.id]&&!ks.some(moved)){const[x,y,w,h]=homeCont[g.id];return[[x,y,x+w,y+h]]}
+ const others=F.nodes.filter(n=>n.group!==g.id).map(n=>rectOf(n.id));
+ const clean=r=>{const p=padded(r);return!others.some(o=>hits(p,o))};
+ let cl=ks.map(rectOf),merged=true;
+ while(merged){merged=false;let best=null;
+  for(let i=0;i<cl.length;i++)for(let j=i+1;j<cl.length;j++){const u=[Math.min(cl[i][0],cl[j][0]),Math.min(cl[i][1],cl[j][1]),Math.max(cl[i][2],cl[j][2]),Math.max(cl[i][3],cl[j][3])];
+   const area=(u[2]-u[0])*(u[3]-u[1]);if(clean(u)&&(!best||area<best[2]))best=[i,j,area,u]}
+  if(best){cl.splice(best[1],1);cl[best[0]]=best[3];merged=true}}
+ return cl.map(padded)};
+let sel=null; // {edge:i} or {node:k}
+const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+const render=()=>{
+ let maxX=GW,maxY=GH;for(const k in pos){maxX=Math.max(maxX,pos[k][0]+size[k][0]/2+30);maxY=Math.max(maxY,pos[k][1]+size[k][1]/2+40)}
+ svg.setAttribute("viewBox",`0 0 ${maxX} ${maxY}`);
+ const cw=svg.parentNode.clientWidth||maxX,s=Math.max(.7,Math.min(1,cw/maxX));svg.setAttribute("width",Math.round(maxX*s));svg.setAttribute("height",Math.round(maxY*s));
+ let o=`<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a8fa0"/></marker><marker id="arb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5a66f0"/></marker></defs>`;
+ const routes=E.map((e,i)=>route(i)),segs=routes.flatMap(r=>r.pts.slice(1).map((q,j)=>[r.pts[j],q]));
+ const crossings=(x0,x1,y0,y1)=>segs.filter(([p,q])=>Math.max(p[0],q[0])>=x0&&Math.min(p[0],q[0])<=x1&&Math.max(p[1],q[1])>=y0&&Math.min(p[1],q[1])<=y1).length;
+ let titles="";
+ o+=(F.groups||[]).map(g=>contRects(g).map(([x0,y0,x1,y1])=>{
+  // the title goes at the top-left or top-right, whichever fewer edges cross; it is drawn over the edges with a halo
+  const w=tw(g.name,"600 13px Inter"),L=x0+12,R=x1-12-w,cl=crossings(L-3,L+w+3,y0+6,y0+26),cr=crossings(R-3,R+w+3,y0+6,y0+26),tx=cr<cl&&R>L?R:L;
+  titles+=`<text class="ct${g.kind==="core"?" core":""}" x="${tx}" y="${y0+20}">${esc(g.name)}</text>`;
+  return `<g class="cont ${g.kind==="core"?"core":""}" data-g="${esc(g.id)}"><rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" rx="14"/></g>`}).join("")).join("");
+ o+=E.map((e,i)=>{const{pts,c}=routes[i],d="M"+pts.map(q=>q.join(" ")).join("L");
+  return `<g class="edge ${e.style||""}" data-i="${i}" data-cx="${c[0]}" data-cy="${c[1]}" tabindex="0" role="button" aria-label="Step ${esc(e.n)}: ${esc(e.label)}"><path class="hit" d="${d}"/><path class="v" d="${d}" marker-end="url(#${e.style==="reply"?"arb":"ar"})"/><rect class="chip"/><circle class="num" r="10"/><text class="numt" text-anchor="middle" dominant-baseline="central">${esc(e.n)}</text><text class="lab" dominant-baseline="central">${esc(e.label)}</text></g>`}).join("");
+ o+=`<g class="titles">${titles}</g>`;
+ o+=F.nodes.map(n=>{const[x,y]=pos[n.id],[w,h]=size[n.id];return `<g class="node ${n.kind||"code"}${n.shadow?" shadow":""}" data-k="${esc(n.id)}" tabindex="0" role="button" aria-label="${esc(n.name)}: details, or drag to move"><rect x="${x-w/2}" y="${y-h/2}" width="${w}" height="${h}" rx="10"/><text class="ti" x="${x}" y="${n.line?y-5:y+5}" text-anchor="middle">${esc(n.name)}</text>${n.line?`<text class="su" x="${x}" y="${y+15}" text-anchor="middle">${esc(n.line)}</text>`:""}</g>`}).join("");
+ svg.innerHTML=o;fit();mark()};
+const fit=()=>svg.querySelectorAll(".edge").forEach(g=>{const cx=+g.dataset.cx,cy=+g.dataset.cy,t=g.querySelector(".lab"),nt=g.querySelector(".numt");
+ const nw=Math.max(20,nt.getComputedTextLength()+10),w=t.getComputedTextLength(),tot=w+nw+12,x0=cx-tot/2;t.setAttribute("x",x0+nw+6);t.setAttribute("y",cy);
+ const r=g.querySelector(".chip");r.setAttribute("x",x0);r.setAttribute("y",cy-12);r.setAttribute("width",tot);r.setAttribute("height",24);r.setAttribute("rx",12);
+ const c=g.querySelector(".num");c.setAttribute("cx",x0+2+nw/2);c.setAttribute("cy",cy);c.setAttribute("r",nw/2);nt.setAttribute("x",x0+2+nw/2);nt.setAttribute("y",cy)});
+const front=g=>g&&g.parentNode.appendChild(g);
+const nodeEl=k=>svg.querySelector(`.node[data-k="${CSS.escape(k)}"]`);
+const mark=()=>{svg.classList.toggle("dim",!!sel);if(!sel)return;
+ if(sel.node&&sel.edge==null){const k=sel.node;nodeEl(k)?.classList.add("sel");
+  ends.forEach(([a,b],i)=>{if(a!==k&&b!==k)return;const g=svg.querySelector(`.edge[data-i="${i}"]`);g.classList.add("lit",a===k?"out":"in");nodeEl(a===k?b:a)?.classList.add("lit")});
+  svg.querySelectorAll(".edge.lit").forEach(front)}
+ if(sel.edge!=null){const i=sel.edge,g=front(svg.querySelector(`.edge[data-i="${i}"]`)),[a,b]=ends[i];g.classList.add("on");
+  nodeEl(a)?.classList.add("lit","src");nodeEl(b)?.classList.add("lit","dst");
+  const d=g.querySelector("path.v").getAttribute("d"),ns="http://www.w3.org/2000/svg";
+  const f=document.createElementNS(ns,"path");f.setAttribute("class","flow");f.setAttribute("d",d);g.insertBefore(f,g.querySelector(".chip"));
+  if(!still){const c=document.createElementNS(ns,"circle");c.setAttribute("class","dot");c.setAttribute("r","6");
+   const m=document.createElementNS(ns,"animateMotion");m.setAttribute("dur","1.3s");m.setAttribute("repeatCount","indefinite");m.setAttribute("path",d);
+   c.appendChild(m);g.insertBefore(c,g.querySelector(".chip"))}}};
+const reveal=i=>{const g=svg.querySelector(`.edge[data-i="${i}"] .chip`);if(!g)return;const r=g.getBoundingClientRect(),vh=innerHeight;
+ if(r.top<80||r.bottom>vh-40)scrollBy({top:r.top-vh*0.4,behavior:still?"auto":"smooth"});
+ const sc=svg.parentNode,sr=sc.getBoundingClientRect();if(r.left<sr.left||r.right>sr.right)sc.scrollBy({left:r.left-sr.left-sr.width/2,behavior:still?"auto":"smooth"})};
+// side panel
+const KW="public|private|protected|static|final|return|if|else|for|while|new|try|catch|throw|throws|void|boolean|int|long|double|String|var|const|let|function|async|await|null|true|false|switch|case|default|break|continue|synchronized|record|class|interface|import|export|from|def|self|None|True|False|elif|in|not|and|or|pass|with|as|lambda|yield|func|package|type|struct|defer|go|chan|map|range|nil|fn|impl|pub|mut|match|use|mod|fun|val|when|object|override";
+const hl=(s,lang)=>{const py=/^(py|pyi|rb|sh)$/.test(lang);const re=new RegExp(`(${py?"#[^\\n]*":"\\/\\*[\\s\\S]*?\\*\\/|\\/\\/[^\\n]*"})|(&quot;(?:[^&\\n]|&(?!quot;))*?&quot;|&#39;(?:[^&\\n]|&(?!#39;))*?&#39;)|\\b(${KW})\\b`,"g");
+ return esc(s).replace(re,(m,c,str,k)=>c?`<span class="c">${c}</span>`:str?`<span class="s">${str}</span>`:`<span class="k">${k}</span>`)};
+const open=()=>document.body.classList.add("open");
+const close=()=>{document.body.classList.remove("open");sel=null;render()};
+const pay=p=>typeof p==="string"?p:JSON.stringify(p,null,2);
+const showEdge=(i,keepNode)=>{const e=E[i];sel={edge:i,node:keepNode?sel?.node:null};render();open();
+ $("ptitle").innerHTML=`${esc(e.n)} · ${esc(e.title||`${nodes[e.from].name} → ${nodes[e.to].name}`)}<small>${esc(e.label)}</small>`;
+ $("body").innerHTML=(keepNode&&sel.node?`<p><button type="button" id="backnode">← ${esc(nodes[sel.node].name)}</button></p>`:"")+
+  `<p class="desc">${esc(e.what||"")}</p><p class="tag">${esc(nodes[e.from].name)} → ${esc(nodes[e.to].name)}</p>`+
+  (e.payload!=null?`<h3>Payload${e.sample?" · sample values":""}</h3><pre class="wrap">${esc(pay(e.payload))}</pre>`:"");
+ $("backnode")?.addEventListener("click",()=>showNode(sel.node))};
+const showNode=k=>{const n=nodes[k],c=(F.code||{})[k];sel={node:k};render();open();
+ $("ptitle").innerHTML=`${esc(n.name)}<small>${esc(n.line||"")}</small>`;
+ $("body").innerHTML=`<p class="desc">${esc(n.about||"")}</p>`+(!c||!c.files.length?`<h3>Code</h3><p>${n.kind==="missing"?"Nothing yet: this piece doesn't exist.":"No source for this box."}</p>`:
+  `<h3>Files</h3><ul class="files">${c.files.map(f=>`<li>${esc(f)}</li>`).join("")}</ul>`+(c.fns.length?`<h3>Functions</h3>`+
+  c.fns.map((f,j)=>`<details data-j="${j}"><summary><b>${esc(f.name)}${/^lines /.test(f.name)?"":"()"}</b> <span>${esc(f.file.split("/").pop())}:${f.line} · ${f.lines} lines</span></summary><pre></pre></details>`).join(""):""));
+ $("body").querySelectorAll("details").forEach(d=>d.addEventListener("toggle",()=>{const p=d.querySelector("pre"),f=c.fns[+d.dataset.j];if(d.open&&!p.dataset.done){p.innerHTML=hl(f.code,f.lang);p.dataset.done=1}}))};
+$("close").onclick=close;
+const step=d=>{const cur=sel?.edge??-1,i=cur<0?(d>0?0:E.length-1):(cur+d+E.length)%E.length;showEdge(i,!!sel?.node);reveal(i)};
+$("prev").onclick=()=>step(-1);$("next").onclick=()=>step(1);
+addEventListener("keydown",ev=>{if(ev.key==="Escape"&&document.body.classList.contains("open"))return close();
+ if(!document.body.classList.contains("open")||ev.target.closest?.("summary,input"))return;if(ev.key==="ArrowRight")step(1);if(ev.key==="ArrowLeft")step(-1)});
+$("reset").onclick=()=>{for(const k in home)pos[k]=[...home[k]];try{localStorage.removeItem(KEY)}catch(e){}render()};
+// drag a box; a press without movement is a click
+const toSvg=ev=>{const p=new DOMPoint(ev.clientX,ev.clientY).matrixTransform(svg.getScreenCTM().inverse());return[p.x,p.y]};
+let drag=null,lastUp=0,raf=0;
+svg.addEventListener("pointerdown",ev=>{const g=ev.target.closest(".node");if(!g||ev.button>0)return;const k=g.dataset.k,[x,y]=toSvg(ev);
+ drag={k,dx:pos[k][0]-x,dy:pos[k][1]-y,sx:ev.clientX,sy:ev.clientY,moved:false,id:ev.pointerId};svg.setPointerCapture(ev.pointerId)});
+svg.addEventListener("pointermove",ev=>{if(!drag||ev.pointerId!==drag.id)return;
+ if(!drag.moved&&Math.hypot(ev.clientX-drag.sx,ev.clientY-drag.sy)<5)return;drag.moved=true;
+ const[x,y]=toSvg(ev),[w,h]=size[drag.k];pos[drag.k]=[Math.max(w/2+10,Math.round((x+drag.dx)/10)*10),Math.max(h/2+10,Math.round((y+drag.dy)/10)*10)];
+ if(!raf)raf=requestAnimationFrame(()=>{raf=0;render();drag&&nodeEl(drag.k)?.classList.add("drag")})});
+const end=ev=>{if(!drag||ev.pointerId!==drag.id)return;const d=drag;lastUp=performance.now();drag=null;try{svg.releasePointerCapture(ev.pointerId)}catch(e){}
+ if(d.moved){save();render()}else showNode(d.k)};
+svg.addEventListener("pointerup",end);svg.addEventListener("pointercancel",()=>{if(drag){drag=null;render()}});
+svg.addEventListener("click",ev=>{if(ev.target.closest(".node")||performance.now()-lastUp<400)return;const g=ev.target.closest(".edge");if(g)showEdge(+g.dataset.i,!!sel?.node&&g.classList.contains("lit"));else if(document.body.classList.contains("open"))close()});
+svg.addEventListener("keydown",ev=>{if(ev.key!=="Enter"&&ev.key!==" ")return;const g=ev.target.closest(".edge"),n=ev.target.closest(".node");if(!g&&!n)return;ev.preventDefault();g?showEdge(+g.dataset.i):showNode(n.dataset.k)});
+const ro=new ResizeObserver(()=>{if(Object.keys(pos).length&&!drag)render()});
+const start=async()=>{
+ // load the three faces the sizes are measured in, or the boxes and chips get the fallback font's widths
+ await Promise.race([Promise.all(['600 15px Inter','12px Inter','12px "JetBrains Mono"'].map(f=>document.fonts?.load(f))).catch(()=>{}),new Promise(r=>setTimeout(r,2500))]);
+ if(typeof ELK==="undefined"){$("wait").textContent="The layout library didn't load (it comes from cdn.jsdelivr.net). Check the connection and reload.";return}
+ try{await layout()}catch(err){$("wait").textContent="Couldn't lay out the graph: "+err.message;return}
+ $("wait").remove();render();ro.observe(svg.parentNode);window.__flowReady=true};
+start();
+}
+</script>
+</body>
+</html>
