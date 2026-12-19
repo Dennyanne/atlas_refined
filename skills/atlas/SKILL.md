@@ -11,7 +11,7 @@ box in place, arrows attach to the deepest open box, and arrows leaving an open 
 its border. Hovering shows one line. Your job is the **meaning**. The builder works out the **facts**.
 
 Files in this skill's folder (the base directory shown when this skill loads):
-- `build.mjs`: scans the repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, Elixir, and Apex classes/triggers and Lightning Web
+- `build.mjs`: scans the repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, PHP, Elixir, and Apex classes/triggers and Lightning Web
   Components for Salesforce DX), places every file in your groups, derives arrows
   from real imports, detects outside services, and writes `atlas.html` + `index.json` beside the model.
 - `viewer.html`: the page. **Don't restyle or edit it** for a single repo.
@@ -68,6 +68,12 @@ Files in this skill's folder (the base directory shown when this skill loads):
    page carries the code for Ask, the diffs and the Claude-row prompts: say so the first time you publish for a repo.
 6. **Reply in three lines or fewer:** the link, the top level in one sentence, and anything you couldn't place
    or weren't sure of. No walkthrough. The page is the explanation.
+
+**Live:** when the person asks for `/atlas live`, a live map, or a page that updates as they work, run
+`node <skill dir>/serve.mjs <repo>` in the background (after a build, if there's no `atlas.html` yet) and give them
+the URL it prints, in one line. It serves `<repo>/.atlas` on 127.0.0.1 only, rebuilds a moment after files change
+(`.git`, `.atlas`, `node_modules` and build folders ignored), and open pages reload keeping their open boxes and view.
+It never publishes. `--no-build` only reloads when something else rebuilds the page; `--port N` picks the port.
 
 **History:** the build also reads the last 100 commits (first parent) unless `--no-history`; change the range
 with `--commits N` or `--since YYYY-MM-DD`. The page gets a timeline: pick a commit or drag across a range to
@@ -165,6 +171,17 @@ across workspace crates too (`pub use x::*` is followed). `mod` lines make no ar
 code writes them, with underscores: `"packages": ["aws_sdk_*", "reqwest"]`. With `"tables": true`, a SeaORM entity
 links to its `table_name`, and SQL in a string (`FROM orders`) links to that table. Not read: `#[path]`, modules made
 by macros, and a `[lib]` or `[[bin]]` with its own name or path. Good `exclude` entries: `"**/benches/**"`.
+
+**PHP:** classes, interfaces, traits and enums are found by the name they declare, so PSR-4, classmaps and WordPress's
+`class-foo.php` all resolve without `composer.json`. A file links to the ones it names: on `use` lines, by bare name inside
+its own namespace, relative to an imported namespace (`Models\Order`), and fully qualified (`\App\Models\Order`). Case
+is ignored, as PHP does, and a file with several `namespace` blocks is read block by block.
+`require` / `include` of a path in a string links to that file, looked up beside the including file and then in the folders
+above it. Outside classes are named as the code writes them, backslashes doubled in JSON: `"packages": ["Stripe\\**", "WP_*"]`.
+With or without a leading backslash, a name counts where the code can only mean a class (`new WP_Error()`, `extends
+WC_Payment_Gateway`, `\WC_Order $order`), so the constant `\WP_DEBUG` and the call `\Stripe\boot()` don't.
+`vendor/` is always skipped. Not read: `use function` / `use const`, class names built at run time (`new $class`), and
+tables created in PHP strings. Templates rendered by path without `include` need a `links` entry.
 
 **Elixir:** a module is found by its `defmodule`, not its path. `alias` (with `{…}` and `as:`), `import`, `use`,
 `%Struct{}` and `Mod.fun` become arrows to the file that defines the module. Strings, comments and docs make no

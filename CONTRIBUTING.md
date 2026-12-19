@@ -27,6 +27,7 @@ Thanks for helping. Atlas is a side project with one maintainer, so replies can 
 - **Run the tests:** `npm test` (Node 22.18 or newer). They also run on every pull request.
 - **Docs:** if people will notice the change, update `README.md` and `skills/atlas/SKILL.md`.
 - **Don't** bump the version or edit `CHANGELOG.md`. Both happen at release time, and you'll be credited there.
+- **Don't** add yourself to the README's contributors list either: once your PR is merged, a workflow adds you.
 - Keep a PR to one change. Two small PRs get merged faster than one big one.
 
 ## Issues

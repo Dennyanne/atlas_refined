@@ -51,7 +51,7 @@ test("a same-size edit made in the same second as the last commit is recorded wh
   assert.deepEqual(fs.readFileSync(index), before.bytes);
   assert.equal(fs.statSync(index).mtimeMs, before.mtime);
   assert.equal(git(dir, "status", "--porcelain", "--", "a.js"), " M a.js\n");
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 }); // the hook's background rebuild may still be writing here
 });
 
 test("a repo that ignores the whole .atlas folder still records turns", () => {
@@ -70,5 +70,5 @@ test("a repo that ignores the whole .atlas folder still records turns", () => {
   const t = JSON.parse(lines[0]);
   assert.match(git(dir, "diff", "--stat", t.a, t.b), /a\.js/);
   assert.doesNotMatch(git(dir, "ls-tree", "-r", "--name-only", t.b), /^\.atlas\//m);
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 }); // the hook's background rebuild may still be writing here
 });

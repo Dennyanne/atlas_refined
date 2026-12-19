@@ -10,6 +10,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { makeRedactor } from "./redact.mjs";
+import { flowStatus } from "../flow/status.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -22,7 +24,7 @@ const outArg = args.indexOf("--out");
 const out = outArg > -1 ? path.resolve(args[outArg + 1]) : path.join(modelDir, "atlas.html");
 
 const globRe = (g) => new RegExp("^" + g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/?/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\u0000/g, ".*") + "$");
-const LANG = { ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".java": "jvm", ".kt": "jvm", ".groovy": "jvm", ".cls": "jvm", ".trigger": "jvm", ".py": "py", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".h": "cpp", ".hh": "cpp", ".hpp": "cpp", ".hxx": "cpp", ".ipp": "cpp", ".go": "go", ".rs": "rs", ".ex": "ex", ".exs": "ex", ".heex": "ex" };
+const LANG = { ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".java": "jvm", ".kt": "jvm", ".groovy": "jvm", ".cls": "jvm", ".trigger": "jvm", ".py": "py", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".h": "cpp", ".hh": "cpp", ".hpp": "cpp", ".hxx": "cpp", ".ipp": "cpp", ".go": "go", ".rs": "rs", ".php": "php", ".ex": "ex", ".exs": "ex", ".heex": "ex" };
 // Salesforce Apex reads like Java. .cls is also LaTeX's class file, so Apex only counts inside classes/ (and triggers/).
 const APEX_DIR = { ".cls": "classes", ".trigger": "triggers" };
 const isApex = (f) => { const d = APEX_DIR[path.extname(f)]; return !!d && f.split("/").slice(0, -1).includes(d); };
@@ -77,7 +79,7 @@ for (const f of files) {
 }
 
 // 3. Imports, per language. Each returns { local: [file], external: [package-ish name] }.
-// JS/TS: relative paths, then the "paths" aliases and "baseUrl" of the file's nearest tsconfig.json and the configs
+// JS/TS: relative paths, then the "paths" aliases and "baseUrl" of the file's nearest tsconfig.json (or jsconfig.json) and the configs
 // it extends, so each app in a monorepo resolves through its own (default "@/" -> repo root), then workspace packages.
 // An alias key ending in "*" matches a prefix, any other key only itself; the longest key wins.
 // Comments are stripped outside strings only: path keys such as "@app/*" hold "/*".
@@ -95,10 +97,11 @@ function tsOptions(rel, seen = new Set()) {
   return o;
 }
 const DEFAULT_ALIAS = { key: "@/", wild: true, pre: "", post: "" };
-const tsconfigs = new Map(); // folder -> { aliases, baseUrl } of its nearest tsconfig.json
+const tsconfigs = new Map(); // folder -> { aliases, baseUrl } of its nearest tsconfig.json or jsconfig.json
 function tsconfigFor(dir) {
   if (tsconfigs.has(dir)) return tsconfigs.get(dir);
-  const o = tsOptions(path.posix.join(dir, "tsconfig.json"));
+  // A JavaScript project keeps the same options in jsconfig.json; where a folder has both, tsconfig.json is the one read, as tsc does.
+  const o = tsOptions(path.posix.join(dir, "tsconfig.json")) ?? tsOptions(path.posix.join(dir, "jsconfig.json"));
   let cfg;
   if (!o) cfg = dir === "." ? { aliases: [DEFAULT_ALIAS], baseUrl: null } : tsconfigFor(path.posix.dirname(dir));
   else {
@@ -400,6 +403,117 @@ function goImports(f, text) {
   for (const x of goPkgs.get(me.dir) || []) if (x.f !== f && x.pkg === me.pkg && [...x.names].some((n) => words.has(n))) local.add(x.f);
   return { local: [...local].filter((x) => x !== f), external };
 }
+// PHP: an index of the classes, interfaces, traits and enums each file declares, by fully qualified name (lowercased:
+// PHP ignores the case of a class name). A file reaches them through `use` lines, by bare name inside its own namespace
+// (which needs no `use`), by a name relative to the namespace or to an alias (`Models\Order`), and by `\Fully\Qualified`
+// name. Going by what a file declares rather than by composer.json means PSR-4, classmaps and WordPress's class-foo.php
+// all resolve. `require` / `include` of a path held in a string links to that file. Not read: `use function` /
+// `use const`, and class names put together at run time.
+// Only code names things: comments, strings, heredocs and the HTML outside <?php ... ?> are taken out first, in one pass
+// so that a quote inside a comment (or a "//" inside a string) can't open the wrong one.
+const PHP_OPEN = /<\?(?:php\b|=)/i;
+const PHP_SKIP = /\/\*[\s\S]*?\*\/|(?:\/\/|#(?!\[))[^\n]*?(?=\?>|\n|$)|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|<<<[ \t]*(['"]?)(\w+)\1\r?\n[\s\S]*?\n[ \t]*\2\b|\?>[\s\S]*?(?:<\?(?:[pP][hH][pP]\b|=)|$)/g;
+function phpCode(text, keepStrings) {
+  const open = text.search(PHP_OPEN);
+  if (open < 0) return ""; // a template with no PHP in it
+  return text.slice(open).replace(PHP_SKIP, (m) => (m[0] === "'" || m[0] === '"' ? (keepStrings ? m : "''") : m[0] === "<" ? "''" : " "));
+}
+// A file can hold several namespaces, each with its own `use` lines: one { ns, code } per `namespace` statement.
+function phpBlocks(code) {
+  const blocks = [{ ns: "", from: 0 }];
+  for (const m of code.matchAll(/(?<![\w$\\])(?<!->)(?<!::)namespace(?:\s+([a-z_][\w\\]*)\s*[;{]|\s*\{)/gi)) blocks.push({ ns: m[1] || "", from: m.index + m[0].length, end: m.index });
+  return blocks.map((b, i) => ({ ns: b.ns, code: code.slice(b.from, blocks[i + 1]?.end) }));
+}
+const PHP_DECL = /(?<![\w$\\])(?<!->)(?<!::)(?:class|interface|trait|enum)\s+(?!(?:extends|implements)\b)(\w+)/gi; // not `new class extends Foo`
+const PHP_USE = /(?<![\w$\\])use\s+([^;()]+);/gi;
+const php = new Map(), phpSpaces = new Set(), phpStripped = new Map(); // lowercased name -> { file, name }; every namespace of the repo; file -> its blocks
+for (const f of files) if (langOf(f) === "php") {
+  const blocks = phpBlocks(phpCode(src.get(f)));
+  phpStripped.set(f, blocks);
+  for (const { ns, code } of blocks) for (const m of code.matchAll(PHP_DECL)) {
+    const key = ((ns ? ns + "\\" : "") + m[1]).toLowerCase();
+    // a name declared twice (a stub, a polyfill): the file named after the class is the real one
+    if (!php.has(key) || path.basename(f, ".php").toLowerCase() === m[1].toLowerCase()) php.set(key, { file: f, name: m[1] });
+    for (let p = ns.toLowerCase(); p; p = p.slice(0, Math.max(p.lastIndexOf("\\"), 0))) phpSpaces.add(p);
+  }
+}
+// Words that stand where a class could (`static $n`, `echo $x`, `self::`, `int $n`) and never are one.
+const PHP_WORDS = new Set(("abstract and array as bool break callable case catch class clone const continue declare default do echo else elseif empty enddeclare " +
+  "endfor endforeach endif endswitch endwhile eval exit die extends false final finally float fn for foreach function global goto if implements include include_once " +
+  "instanceof insteadof int interface isset iterable list match mixed namespace never new null object or parent print private protected public readonly require " +
+  "require_once return self static string switch throw trait true try unset use var void while xor yield").split(" "));
+// Is the name at `at` written where PHP only takes a class? Told from the code just before it and just after it.
+function phpIsClass(code, at, end) {
+  const before = code.slice(Math.max(at - 300, 0), at), after = code.slice(end, end + 200);
+  return /^\s*::/.test(after) // Foo::bar()
+    || /\b(?:new|instanceof)\s+$/i.test(before)
+    || /\b(?:extends|implements|use)\s+(?:[\w\\]+\s*,\s*)*$/i.test(before)
+    || /\bcatch\s*\([^()$]*$/i.test(before)
+    || /^(?:\s*[|&]\s*\\?\w[\w\\]*)*\s+&?(?:\.\.\.)?\$/.test(after) // a parameter or property type: Foo|Bar $x
+    || (/\)\s*:\s*\??(?:[\w\\]+\s*[|&]\s*)*$/.test(before) && /\b(?:function|fn)\b[^;{}]*$/i.test(code.slice(Math.max(at - 2000, 0), at))) // a return type, not `f() ? g() : FOO`
+    || phpInAttribute(code, at);
+}
+// #[Foo, Bar( 1 )]: Foo and Bar are classes, although Bar looks like a call. What sits inside their parentheses isn't.
+function phpInAttribute(code, at) {
+  const open = code.lastIndexOf("#[", at);
+  if (open < 0) return false;
+  let depth = 0;
+  for (let i = open + 1; i < at; i++) {
+    if ("([{".includes(code[i])) depth++;
+    else if (")]}".includes(code[i]) && !--depth) return false; // the attribute ended before the name
+  }
+  return depth === 1;
+}
+function phpImports(f, text) {
+  const local = new Set(), external = new Set();
+  for (const { ns, code } of src.get(f) === text ? phpStripped.get(f) : phpBlocks(phpCode(text))) {
+    const alias = new Map(), full = (name) => (ns ? ns + "\\" : "") + name;
+    // Imports come before the first declaration. Past it, `use` pulls a trait into a class, and that name resolves like any other.
+    const decl = code.search(new RegExp(PHP_DECL.source, "i")), head = decl < 0 ? code.length : decl;
+    for (const m of code.slice(0, head).matchAll(PHP_USE)) {
+      if (/^(function|const)\s/i.test(m[1])) continue;
+      const group = m[1].match(/^\\?([\w\\]+?)\\?\s*\{([^}]*)\}/); // use A\B\{C, D as E};
+      const clauses = group ? group[2].split(",").map((x) => x.trim()).filter((x) => x && !/^(function|const)\s/i.test(x)).map((x) => `${group[1]}\\${x}`) : m[1].split(",");
+      for (const c of clauses) {
+        const [path_, as] = c.trim().split(/\s+as\s+/i), name = path_.replace(/^\\/, "");
+        if (!/^[\w\\]+$/.test(name)) continue;
+        alias.set((as || name.slice(name.lastIndexOf("\\") + 1)).toLowerCase(), name);
+        const hit = php.get(name.toLowerCase());
+        if (hit) local.add(hit.file); else if (!phpSpaces.has(name.toLowerCase())) external.add(name); // `use App\Models;` imports a namespace of ours
+      }
+    }
+    // Every other name in the code. A member (->name, ::NAME) or a variable is never a class.
+    const rest = code.slice(0, head).replace(PHP_USE, (m) => " ".repeat(m.length)) + code.slice(head);
+    for (const m of rest.matchAll(/(?<![\w$\\])(?<!->)(?<!::)\\?[A-Za-z_]\w*(?:\\[A-Za-z_]\w*)*/g)) {
+      const raw = m[0], abs = raw[0] === "\\", cut = raw.indexOf("\\", 1), first = (cut < 0 ? raw : raw.slice(0, cut)).toLowerCase();
+      const here = first === "namespace" && cut > 0; // namespace\Foo: this namespace, whatever the aliases
+      if (!abs && !here && PHP_WORDS.has(first)) continue;
+      const end = m.index + raw.length, aliased = !abs && alias.has(first);
+      const name = abs ? raw.slice(1) : here ? full(raw.slice(cut + 1)) : aliased ? alias.get(first) + (cut < 0 ? "" : raw.slice(cut)) : full(raw);
+      const hit = php.get(name.toLowerCase());
+      if (hit ? hit.file === f || local.has(hit.file) : phpSpaces.has(name.toLowerCase())) continue;
+      const isClass = phpIsClass(rest, m.index, end);
+      if (hit) {
+        // Elsewhere, a call `Foo(`, a named argument `Foo:`, a constant `FOO =`, a method or an enum case share names with
+        // classes. What is left is taken for the class only if spelled like it: `ORDER` is a constant, not the class Order.
+        const other = /^\s*(?:\(|:(?!:)|=(?![=>]))/.test(rest.slice(end, end + 20)) || /\b(?:function|fn|const|case)\s+&?$/i.test(rest.slice(Math.max(m.index - 20, 0), m.index));
+        if (isClass || (!other && name.slice(name.lastIndexOf("\\") + 1) === hit.name)) local.add(hit.file);
+      }
+      // Someone else's, with or without a leading backslash: new \WP_Error, WP_Error::X. Not \strlen( or \WP_DEBUG.
+      else if (isClass) external.add(abs || aliased || here ? name : raw);
+    }
+  }
+  // require __DIR__ . '/inc/setup.php': next to this file first, then in each folder above it
+  for (const m of phpCode(text, true).matchAll(/(?<![\w$\\])(?<!->)(?<!::)(?:require|include)(?:_once)?\b[^;]*?['"]\/?([^'"\n]+\.php)['"]/gi)) {
+    for (let d = path.posix.dirname(f); ; d = path.posix.dirname(d)) {
+      const t = path.posix.normalize(path.posix.join(d, m[1]));
+      if (fileSet.has(t)) { local.add(t); break; }
+      if (d === ".") break;
+    }
+  }
+  local.delete(f);
+  return { local: [...local], external: [...external] };
+}
 // Elixir: a module is named by its defmodule, not its path. Every module name in the code (alias, import, use,
 // %Struct{}, Mod.fun) is expanded through the file's aliases and links to the file that defines it, the longest
 // known prefix winning (never a bare root like `MyApp` unless the code names it). Strings, comments and docs are
@@ -494,7 +608,7 @@ function exImports(f, text) {
   }
   return { local: [...local].filter((x) => x !== f), external: [...external] };
 }
-const importsOf = { js: jsImports, jvm: jvmImports, py: pyImports, cpp: cppImports, go: goImports, rs: rsImports, ex: exImports };
+const importsOf = { js: jsImports, jvm: jvmImports, py: pyImports, cpp: cppImports, go: goImports, rs: rsImports, php: phpImports, ex: exImports };
 const scanImports = (f, text) => importsOf[langOf(f)]?.(f, text) ?? { local: [], external: [] };
 
 // 3b. Tables: read from Drizzle (pgTable/mysqlTable/sqliteTable), JPA @Entity classes, SQL CREATE TABLE and Prisma models.
@@ -668,28 +782,43 @@ for (const t of tables.values()) t.refs = [...new Set(t.refs.map((r) => (tables.
 const COMMENT = /^(?:\/\*\*?([\s\S]*?)\*\/|((?:\/\/[^\n]*\n?)+)|"""([\s\S]*?)"""|'''([\s\S]*?)'''|((?:#[^\n]*\n?)+))/;
 const BANNER = /^(copyright|licen[cs]e|spdx)|copyright\s*(\(c\)|©|\d{4})|©|all rights reserved|confidential|proprietary|licensed under|spdx-license|permission is hereby granted|this file is part of/i;
 // Comments for tools, not people: lint and type-check switches, editor modelines, coverage hints.
-const DIRECTIVE = /^(eslint|deno-lint|deno-fmt|tslint|jshint|jslint|biome-ignore|prettier-ignore|istanbul|c8|@ts-|ts-(no)?check|global |noinspection|pylint|mypy|type:|noqa|flake8|pragma|fmt:|-\*-|vim?:|@flow|@jsx|@refresh|@vitest-environment|@jest-environment)/; // lowercase, as tools write them: "Global …" is prose
+const DIRECTIVE = /^(eslint|deno-lint|deno-fmt|tslint|jshint|jslint|biome-ignore|prettier-ignore|istanbul|c8|@ts-|ts-(no)?check|global |noinspection|pylint|mypy|type:|noqa|flake8|pragma|fmt:|-\*-|vim?:|@flow|@jsx|@refresh|@vitest-environment|@jest-environment|phpcs:|phpstan-|psalm-)/; // lowercase, as tools write them: "Global …" is prose
 const DOC_TAG = /^@(description|file|fileoverview|overview)\b:?\s*/i;
 let summaryIgnore = null;
 try { if (model.summaryIgnore) summaryIgnore = new RegExp(model.summaryIgnore, "i"); }
 catch (e) { console.error(`summaryIgnore isn't a valid regex: ${e.message}`); process.exit(1); }
+// #[ORM\Entity( options: [ 'a' ] )]: code, though it starts like a # comment. Brackets nest, and strings may hold one.
+const PHP_STR = String.raw`'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"`;
+const phpBrackets = (depth) => String.raw`\[(?:[^\[\]'"]|${PHP_STR}${depth ? "|" + phpBrackets(depth - 1) : ""})*\]`;
+const PHP_ATTR = new RegExp(String.raw`^(?:[ \t]*#${phpBrackets(4)})+`, "gm");
+// defined( 'ABSPATH' ) || exit;  or  if ( ! defined( 'ABSPATH' ) ) exit;  (or { exit; }), with the comment that explains it,
+// after it on the same line or on the line above.
+const PHP_GUARD = /(?:^[ \t]*(?:\/\/|#)[^\n]*\b(?:(?:accessed|called|loaded) directly|direct (?:file )?access)\b[^\n]*\n)?^[ \t]*(?:!?\s*\\?defined\s*\([^)]*\)\s*(?:\|\||&&|or\b|and\b)\s*(?:exit|die)\b[^;]*;|if\s*\(\s*!\s*\\?defined\s*\([^)]*\)\s*\)\s*(?:\{[^}]*\}|(?:exit|die|return)\b[^;]*;))(?:[ \t]*(?:(?:\/\/|#)[^\n]*|\/\*[^\n]*?\*\/))?/gim;
 function summaryOf(f, text) {
   let body = text.replace(/^\s*(["']use (client|server)["'];?\s*)/, "");
   if (langOf(f) === "js") body = body.replace(/^\s*import[\s\S]*?from\s*["'][^"']+["'];?|^\s*import\s*["'][^"']+["'];?/gm, "");
   else if (langOf(f) === "rs") body = body.replace(/^\s*#!?\[[^\n]*\]\s*$/gm, "").replace(/^\s*(pub\s+)?(use|mod|extern\s+crate)\s[^;{]*;\s*$/gm, "");
   else if (langOf(f) === "go") body = body.replace(/^\/\/(go:build|\s*\+build|\s*Code generated)[^\n]*$/gm, "").replace(/^import\s*\([^)]*\)/m, "").replace(/^\s*(package|import)\s[^\n]*$/gm, "");
+  // PHP: the description sits on the class, below the open tag, declare(), namespace and use lines, attributes and the
+  // "direct access" guard WordPress files start with.
+  else if (langOf(f) === "php") body = body.replace(/^#![^\n]*\n/, "").replace(/^\s*<\?php\b/i, "").replace(PHP_ATTR, "").replace(PHP_GUARD, "").replace(/^\s*declare\s*\([^)]*\)\s*;|^\s*(namespace|use)\s[^;{]*(\{[^}]*\})?\s*;/gm, "");
   else if (langOf(f) === "ex") { // the @moduledoc, else the comments above or just inside the first defmodule
     const d = text.match(/@moduledoc\s+~?[sS]?("""[\s\S]*?"""|"(?:\\.|[^"\\])*")/);
     body = d ? (d[1].startsWith('"""') ? d[1] : `"""${d[1].slice(1, -1)}"""`) : f.endsWith(".heex") ? "" : body.replace(/^\s*defmodule[^\n]*\n/, "");
   }
   else body = body.replace(/^\s*(package|import|from)\s[^\n]*$/gm, "").replace(/^#![^\n]*$/m, "");
+  // A PHP docblock often opens with a line that only repeats the declaration ("Class OrderSync"): not a summary.
+  const label = langOf(f) === "php" ? /^(?:(?:abstract|final)\s+)?(?:class|interface|trait|enum)\s+[\w\\]+\.?$/i : null;
   // The run of comments at the top (annotations between them allowed), up to the first code.
   const blocks = [];
   for (let rest = body; blocks.length < 6; ) {
     rest = rest.replace(/^\s*(@\w+(\([^)]*\))?\s*)+(?=\/\*)/, "").trimStart();
     const m = rest.match(COMMENT);
     if (!m) break;
-    blocks.push((m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]).split("\n").map((l) => l.trim().replace(/^(\/\/+!?|\*|#+)\s?/, "")));
+    let ls = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]).split("\n").map((l) => l.trim().replace(/^(\/\/+!?|\*|#+)\s?/, "")).filter((l) => !label?.test(l.trim()));
+    // A WordPress plugin or theme header is a list of fields: its Description is the sentence.
+    if (label && ls.some((l) => /^(Plugin|Theme) Name:/i.test(l))) ls = [(ls.find((l) => /^Description:/i.test(l)) || "").replace(/^Description:\s*/i, "")];
+    blocks.push(ls);
     rest = rest.slice(m[0].length);
   }
   const flat = (ls) => ls.filter((l) => !/^[-=*#/_~+ ]+$/.test(l)).join(" ").replace(/\s+/g, " ").trim(); // no ----- rules
@@ -993,19 +1122,7 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
 // box asked about (see ASK limits in viewer.html). Limits: files over FILE_KB go as outlines only; once the total
 // passes --source-kb (default 3072), the least-connected files go as outlines only. Secret-looking values are masked
 // here and in diffs. Off with --no-source or "source": false in the model.
-const SECRET_RES = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
-  /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/g, /\bsk-[A-Za-z0-9_-]{20,}/g, /\bgh[pousr]_[A-Za-z0-9]{30,}/g,
-  /\bAKIA[0-9A-Z]{16}\b/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, /\bAIza[0-9A-Za-z_-]{35}\b/g,
-  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
-  /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@\/"'`]+:[^\s@\/"'`]+@/gi,
-];
-const SECRET_KV = /((?<![a-z])(?:api[_-]?key|secret|token|passw(?:or)?d|private[_-]?key|client[_-]?secret|auth)[\w-]*["'`]?\s*[:=]\s*)(["'`])([^"'`\s]{8,})\2/gi;
-let masked = 0;
-function redact(t) {
-  for (const re of SECRET_RES) t = t.replace(re, () => (masked++, "[secret removed]"));
-  return t.replace(SECRET_KV, (m, k, q, v) => (/^(process\.env|import\.meta|\$\{)/.test(v) ? m : (masked++, `${k}${q}[secret removed]${q}`)));
-}
+const redact = makeRedactor();
 const DECL = {
   js: /^\s*(export\s+(default\s+)?)?(async\s+)?(function\*?|class|interface|type|enum|const|let)\s+[\w$]+|^\s*export\s+\{|^\s*(public|private|protected|static|async|get|set)?\s*[\w$]+\s*\([^)]*\)\s*[:{]/,
   jvm: /^\s*(@\w+|((public|private|protected|internal|static|final|abstract|open|data|override|suspend)\s+)*(class|interface|enum|record|object|fun|val|var|void|[A-Z][\w<>,\[\] ?]*)\s+\w+\s*[({=:<]?)/,
@@ -1013,6 +1130,7 @@ const DECL = {
   rs: /^\s*(pub(\([\w:\s]+\))?\s+)?((async|const|unsafe)\s+)*(fn|struct|enum|trait|impl|mod|type|static|const|macro_rules!)\b/,
   cpp: /^\s*(#\s*define\s+\w+|(template\s*<.*>\s*)?(class|struct|union|namespace|enum(\s+class)?|using)\s+\w+|[\w~][\w:*&<>, ]*\([^)]*\)\s*(const\s*)?[{;:])/,
   go: /^(func|type|var|const)\b/,
+  php: /^\s*((abstract|final|readonly)\s+)*(class|interface|trait|enum)\s+\w+|^\s*((public|protected|private|static|abstract|final)\s+)*function\s+&?\w+|^\s*namespace\s+[\w\\]+/,
   ex: /^\s*(defmodule|defprotocol|defimpl|defp?|defmacrop?|defguardp?|defdelegate|defstruct|defexception|schema|embedded_schema|attr|slot|use|@callback)\b/,
 };
 function outline(f, text) {
@@ -1035,10 +1153,25 @@ if (!args.includes("--no-source") && model.source !== false) {
   source = { files: source, full, outl, kb: Math.round(total / 1024) };
 }
 
+// 6d. Flows (/flow): pages that follow one path through the code. Each box a flow's code passes through gets the flow,
+// so the page can link to it, and a flow whose functions changed since it was built is marked out of date.
+let flows = [];
+try { flows = flowStatus(repo).filter((f) => !f.error); } catch (e) { warnings.push(`flows: ${e.message}`); }
+flows.forEach((f, i) => {
+  for (const p of f.files) {
+    let id = owner.has(p) ? fid(p) : null;
+    while (id && nodes.has(id) && id !== model.root.id) { const n = nodes.get(id); (n.flows ||= []).includes(i) || n.flows.push(i); id = n.parent; }
+  }
+});
+for (const f of flows) if (f.stale.length) warnings.push(`flow "${f.id}" is out of date: ${f.stale.length} function${f.stale.length > 1 ? "s" : ""} changed (run /flow ${f.id})`);
+
 // 7. The page, and an index of file -> group for tools that map changes onto the map.
 const data = {
   name: model.name, theme: model.theme, generated: new Date().toISOString().slice(0, 10),
   root: model.root.id, open: model.open || [], history, source: source ? "source.json" : null,
+  // the published atlas links to each flow's artifact; the local page to the flow's local page, which works offline
+  flows: flows.map((f) => ({ id: f.id, title: f.title, built: f.built, stale: f.stale.length,
+    url: args.includes("--share") ? f.artifact : f.built ? path.relative(path.dirname(out), path.join(repo, ".atlas", "flows", f.id, "index.html")).split(path.sep).join("/") : f.artifact })),
   nodes: [...nodes.values()],
   edges: [...fileEdges.values()].map((e) => ({ s: e.s, t: e.t, w: e.w, l: [...e.labels] })),
 };
@@ -1067,7 +1200,7 @@ if (unowned.length) console.log("unplaced:\n  " + unowned.join("\n  "));
 if (bare.length) console.log(`no summary (add to "notes"): ${bare.length}\n  ` + bare.join("\n  "));
 if (warnings.length) console.log("warnings:\n  " + warnings.join("\n  "));
 if (history) { const ch = history.commits; console.log(`history: ${ch.length} commits${ch.length ? ` (${ch[0].d.slice(0, 10)} → ${ch[ch.length - 1].d.slice(0, 10)})` : ""}, ${ch.reduce((a, c) => a + c.files.length, 0)} file changes on the map, ${ch.reduce((a, c) => a + c.edges.add.length + c.edges.del.length, 0)} arrow changes, ${history.turns.length} agent turns, diffs ${history.diffs ? Math.round(fs.statSync(path.join(path.dirname(out), "diffs.json")).size / 1024) + " KB" : "off"}`); }
-console.log(source ? `source for Ask: ${source.full} files in full, ${source.outl} as outlines, ${source.kb} KB${masked ? `, ${masked} secret-looking values masked` : ""}` : "source for Ask: off");
+console.log(source ? `source for Ask: ${source.full} files in full, ${source.outl} as outlines, ${source.kb} KB${redact.count ? `, ${redact.count} secret-looking values masked` : ""}` : "source for Ask: off");
 if (args.includes("--summary")) {
   // connections between groups (files rolled up), strongest first: the check that the grouping tells a true story
   const g = (id) => { let n = nodes.get(id); while (n.kind === "file") n = nodes.get(n.parent); return n.id; };

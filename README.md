@@ -46,6 +46,20 @@ question (whole files for the most connected, outlines for the rest), with secre
 share the page with can read that code too. Build with `--no-source` to leave it out. Asking inside the page works when it's published as a
 Claude artifact (`/atlas` does this for you); anywhere else, "Copy for Claude Code" gives you a prompt to paste.
 
+**Follow one path.** `/flow the checkout` (or `/flow how a scheduled post gets published`) has Claude follow one real
+input through the code and draw it as a node graph: boxes are the stages, with the functions behind them; numbered
+arrows are the calls and replies in order, and each opens the payload it carries. Step through with the arrow keys
+and watch the data move. Missing pieces show as dashed boxes. On the atlas, boxes a flow passes through get a *flow*
+badge and a menu link to it, marked *old* once the code under the flow changes; `/flow` alone lists your flows and
+which need a refresh. Flows live in `.atlas/flows/<id>.json` beside the model, and you make them in Claude Code, not
+from the atlas page.
+
+![A flow: borrowing a book on Shelf, refused at the loan limit](docs/flow.png)
+
+**Watch it live.** `/atlas live` (or `node skills/atlas/serve.mjs <repo>`) opens the map from a small server on your
+machine. Save a file, or let Claude finish a turn, and the map rebuilds itself a moment later; the open page reloads
+with the same boxes open and the same view. The server only answers this machine and only serves `.atlas/`.
+
 **Keep it local.** `/atlas` publishes the page as a private Claude artifact. The published copy holds the code for Ask,
 the diffs and your prompts on the Claude row, but never your local folder path. To keep everything on your machine, run
 `/atlas local` or set `"publish": false` in `.atlas/model.json`: you get the path to `atlas.html` instead.
@@ -57,7 +71,7 @@ the diffs and your prompts on the Claude row, but never your local folder path. 
 /plugin install atlas@atlas
 ```
 
-Then run `/atlas` in any repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, Elixir, Salesforce Apex and LWC). Run it again later to refresh the map and history.
+Then run `/atlas` in any repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, PHP, Elixir, Salesforce Apex and LWC). Run it again later to refresh the map and history.
 
 Installing the plugin also turns on the Claude row. Start a new session afterwards, because hooks load when a
 session starts. From then on, each turn that changes code in a repo with an atlas (`.atlas/model.json`) is
@@ -79,8 +93,8 @@ git clone https://github.com/papapitufo/atlas ~/atlas
 /plugin install atlas@atlas
 ```
 
-**Skill only, without the plugin.** You can link `skills/atlas` into `~/.claude/skills/atlas` instead. You get
-`/atlas` but no hooks, so add them yourself with `/hooks`, or in `~/.claude/settings.json`:
+**Skill only, without the plugin.** You can link `skills/atlas` into `~/.claude/skills/atlas` (and `skills/flow`
+into `~/.claude/skills/flow`) instead. You get `/atlas` and `/flow` but no hooks, so add them yourself with `/hooks`, or in `~/.claude/settings.json`:
 
 ```json
 "hooks": {
@@ -98,7 +112,7 @@ Don't install both the plugin and the linked skill, or `/atlas` will show up twi
 pi install git:github.com/papapitufo/atlas     # or a local clone: pi install ~/src/atlas
 ```
 
-Then run `/skill:atlas` in a repo. Start a new session (or `/reload`) after installing. Pi has no artifact
+Then run `/skill:atlas` in a repo (and `/skill:flow` to draw a flow). Start a new session (or `/reload`) after installing. Pi has no artifact
 publishing, so you get the path to `.atlas/atlas.html`; "Ask Claude" in the page falls back to copying a prompt you
 can paste into Pi. The extension runs the hook with Pi's own Node; set `ATLAS_NODE` to use another one. Don't also
 link `skills/atlas` into `~/.agents/skills`, or the skill loads twice.
@@ -109,6 +123,7 @@ link `skills/atlas` into `~/.agents/skills`, or the skill loads twice.
 git clone https://github.com/papapitufo/atlas ~/atlas
 mkdir -p ~/.config/opencode/skills ~/.config/opencode/plugins
 ln -s ~/atlas/skills/atlas ~/.config/opencode/skills/atlas
+ln -s ~/atlas/skills/flow ~/.config/opencode/skills/flow
 ln -s ~/atlas/extensions/opencode.ts ~/.config/opencode/plugins/atlas.ts
 ```
 
@@ -157,6 +172,16 @@ node skills/atlas/build.mjs <repo>/.atlas/model.json --summary    # also: --comm
 
 See `skills/atlas/SKILL.md` for the model schema, and `skills/atlas/examples/shelf.json` for a full example.
 
+Flows work the same way: Claude writes `<repo>/.atlas/flows/<id>.json` (the stages, the steps in order, what each
+carries, which functions to show), and `skills/flow/build.mjs` checks it, pulls those functions from the repo (secrets
+masked), and writes `index.html` plus `stamp.json`, a fingerprint of each function that tells the atlas build when the
+flow is out of date. See `skills/flow/SKILL.md` and `skills/flow/examples/borrow.json`.
+
+```
+node skills/flow/build.mjs <repo>/.atlas/flows/<id>.json    # build one flow
+node skills/flow/build.mjs <repo> --status                  # list flows: current, out of date, not built
+```
+
 ## Try it on the demo
 
 The pictures above are of **Shelf**, a small made-up app (neighbours lending books) with a few weeks of history:
@@ -164,7 +189,15 @@ The pictures above are of **Shelf**, a small made-up app (neighbours lending boo
 ```
 node demo/make-shelf.mjs /tmp/shelf
 node skills/atlas/build.mjs /tmp/shelf/.atlas/model.json
-npx serve /tmp/shelf/.atlas        # then open the atlas.html it lists
+node skills/atlas/serve.mjs /tmp/shelf     # opens the map, and keeps it current as files change
+```
+
+And the flow in the picture above, which the atlas then marks on the boxes it passes through:
+
+```
+mkdir -p /tmp/shelf/.atlas/flows && cp skills/flow/examples/borrow.json /tmp/shelf/.atlas/flows/
+node skills/flow/build.mjs /tmp/shelf/.atlas/flows/borrow.json
+node skills/atlas/build.mjs /tmp/shelf/.atlas/model.json
 ```
 
 You can also open `atlas.html` straight from disk; everything works except diffs, which browsers won't load
@@ -198,6 +231,47 @@ In Pi: `pi update --extensions` (a local path install picks up changes on `/relo
 Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is laid out and what a
 pull request needs. Report security problems privately, through
 [Report a vulnerability](https://github.com/papapitufo/atlas/security/advisories/new).
+
+## Contributors
+
+<!-- contributors:start -->
+Thank you to everyone whose pull request made it in:
+
+<p>
+<a href="https://github.com/vpatel85" title="vpatel85"><img src="https://github.com/vpatel85.png?size=96" width="48" height="48" alt="vpatel85"></a>
+<a href="https://github.com/dh1011" title="dh1011"><img src="https://github.com/dh1011.png?size=96" width="48" height="48" alt="dh1011"></a>
+<a href="https://github.com/moshethebeadle" title="moshethebeadle"><img src="https://github.com/moshethebeadle.png?size=96" width="48" height="48" alt="moshethebeadle"></a>
+<a href="https://github.com/felipelube" title="felipelube"><img src="https://github.com/felipelube.png?size=96" width="48" height="48" alt="felipelube"></a>
+<a href="https://github.com/brtmax" title="brtmax"><img src="https://github.com/brtmax.png?size=96" width="48" height="48" alt="brtmax"></a>
+<a href="https://github.com/codeslinger" title="codeslinger"><img src="https://github.com/codeslinger.png?size=96" width="48" height="48" alt="codeslinger"></a>
+<a href="https://github.com/icholy" title="icholy"><img src="https://github.com/icholy.png?size=96" width="48" height="48" alt="icholy"></a>
+<a href="https://github.com/zdcthomas" title="zdcthomas"><img src="https://github.com/zdcthomas.png?size=96" width="48" height="48" alt="zdcthomas"></a>
+<a href="https://github.com/kanalia7355" title="kanalia7355"><img src="https://github.com/kanalia7355.png?size=96" width="48" height="48" alt="kanalia7355"></a>
+<a href="https://github.com/shiwng" title="shiwng"><img src="https://github.com/shiwng.png?size=96" width="48" height="48" alt="shiwng"></a>
+<a href="https://github.com/marospekarik" title="marospekarik"><img src="https://github.com/marospekarik.png?size=96" width="48" height="48" alt="marospekarik"></a>
+<a href="https://github.com/LoyVanBeek" title="LoyVanBeek"><img src="https://github.com/LoyVanBeek.png?size=96" width="48" height="48" alt="LoyVanBeek"></a>
+<a href="https://github.com/stevenw1" title="stevenw1"><img src="https://github.com/stevenw1.png?size=96" width="48" height="48" alt="stevenw1"></a>
+<a href="https://github.com/epeicher" title="epeicher"><img src="https://github.com/epeicher.png?size=96" width="48" height="48" alt="epeicher"></a>
+</p>
+
+- [@vpatel85](https://github.com/vpatel85): [#6](https://github.com/papapitufo/atlas/pull/6) Keep $ patterns in page data as plain text · [#39](https://github.com/papapitufo/atlas/pull/39) Read Groovy files like Java and Kotlin
+- [@dh1011](https://github.com/dh1011): [#9](https://github.com/papapitufo/atlas/pull/9) Keep custom extensions without import scanners
+- [@moshethebeadle](https://github.com/moshethebeadle): [#8](https://github.com/papapitufo/atlas/pull/8) Short file-box names: class name first, folders only on clashes
+- [@felipelube](https://github.com/felipelube): [#14](https://github.com/papapitufo/atlas/pull/14) Python: read every from-import line, and src/ packages in project folders · [#15](https://github.com/papapitufo/atlas/pull/15) Resolve JS/TS imports in monorepos: per-app tsconfig, workspace packages, ./x.js
+- [@brtmax](https://github.com/brtmax): [#10](https://github.com/papapitufo/atlas/pull/10) Derive C/C++ arrows from #include
+- [@codeslinger](https://github.com/codeslinger): [#12](https://github.com/papapitufo/atlas/pull/12) Pi package: skill + extension that records agent turns
+- [@icholy](https://github.com/icholy): [#13](https://github.com/papapitufo/atlas/pull/13) Derive Go arrows from imports
+- [@zdcthomas](https://github.com/zdcthomas): [#17](https://github.com/papapitufo/atlas/pull/17) Rust: arrows from `use` paths, per Cargo package
+- [@kanalia7355](https://github.com/kanalia7355): [#27](https://github.com/papapitufo/atlas/pull/27) feat: add OpenCode support (skill + turn-recording plugin)
+- [@shiwng](https://github.com/shiwng): [#35](https://github.com/papapitufo/atlas/pull/35) fix: mark OpenCode sessions open before the lookup
+- [@marospekarik](https://github.com/marospekarik): [#33](https://github.com/papapitufo/atlas/pull/33) Build: list files with git so a tracked build/ folder is mapped · [#34](https://github.com/papapitufo/atlas/pull/34) Build: read CREATE TABLE and raw SQL from JS and Python strings
+- [@LoyVanBeek](https://github.com/LoyVanBeek): [#32](https://github.com/papapitufo/atlas/pull/32) Port the OpenCode plugin to the V2 plugin API
+- [@stevenw1](https://github.com/stevenw1): [#36](https://github.com/papapitufo/atlas/pull/36) Record turns in repos that ignore the whole .atlas folder
+- [@epeicher](https://github.com/epeicher): [#43](https://github.com/papapitufo/atlas/pull/43) Read path aliases from jsconfig.json
+<!-- contributors:end -->
+
+Every merged pull request gets its author a place here, kept up to date by a workflow after each merge. Changes also
+credit their authors in the [changelog](CHANGELOG.md).
 
 ## License
 

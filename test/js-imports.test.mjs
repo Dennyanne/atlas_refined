@@ -1,4 +1,4 @@
-// JS/TS: relative imports and tsconfig aliases become arrows between the files they name.
+// JS/TS: relative imports and tsconfig (or jsconfig) aliases become arrows between the files they name.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -54,6 +54,35 @@ test("each app resolves through its own tsconfig, extends and baseUrl included",
   has(edges, "apps/api/src/server.ts -> apps/api/src/routes/users.ts");
   has(edges, "apps/api/src/server.ts -> apps/api/src/db.ts");
   assert.equal(edges.size, 3, [...edges].join(", "));
+});
+
+test("a JavaScript project's jsconfig.json aliases resolve like a tsconfig's", () => {
+  const edges = edgesOf({
+    "jsconfig.base.json": { compilerOptions: { paths: { "@shared/*": ["shared/*"] } } },
+    "shared/format.js": "export const fmt = String;\n",
+    "js/src/jsconfig.json": { compilerOptions: { baseUrl: ".", paths: { "~/*": ["./*"] } } },
+    "js/src/index.js": "import { b } from '~/data/b';\nimport Card from '~/components/card';\nimport React from 'react';\n",
+    "js/src/data/b.js": "export const b = 1;\n",
+    "js/src/components/card/index.js": "export default () => null;\n",
+    "admin/jsconfig.json": { extends: "../jsconfig.base.json" },
+    "admin/main.js": 'import { fmt } from "@shared/format";\n',
+  });
+  has(edges, "js/src/index.js -> js/src/data/b.js");
+  has(edges, "js/src/index.js -> js/src/components/card/index.js");
+  has(edges, "admin/main.js -> shared/format.js");
+  assert.equal(edges.size, 3, [...edges].join(", "));
+});
+
+test("a folder with both reads tsconfig.json, not jsconfig.json", () => {
+  const edges = edgesOf({
+    "tsconfig.json": { compilerOptions: { paths: { "~/*": ["./ts/*"] } } },
+    "jsconfig.json": { compilerOptions: { paths: { "~/*": ["./js/*"] } } },
+    "app.ts": 'import { x } from "~/x";\n',
+    "ts/x.ts": "export const x = 1;\n",
+    "js/x.js": "export const x = 2;\n",
+  });
+  has(edges, "app.ts -> ts/x.ts");
+  assert.equal(edges.size, 1, [...edges].join(", "));
 });
 
 test('"./x.js" imports reach the TypeScript file they compile from', () => {
