@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { makeRedactor } from "./redact.mjs";
 import { flowStatus } from "../flow/status.mjs";
+import { refinedTemplate } from "./refined/refine.mjs"; // atlas_refined
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -1226,7 +1227,7 @@ const data = {
   nodes: [...nodes.values()],
   edges: [...fileEdges.values()].map((e) => ({ s: e.s, t: e.t, w: e.w, l: [...e.labels] })),
 };
-const tpl = fs.readFileSync(path.join(here, "viewer.html"), "utf8");
+const tpl = refinedTemplate(path.join(here, "viewer.html")); // atlas_refined: see refined/refine.mjs
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, tpl.replace("/*__TITLE__*/", () => `${model.name} atlas`).replace("/*__DATA__*/null", () => JSON.stringify(data).replace(/</g, "\\u003c")));
 // Opt this clone in to the turn hook. The marker lives in .git, which a clone never copies, so a repo that ships its

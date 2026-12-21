@@ -1,0 +1,257 @@
+{
+ "_comment": "viewer.html 문구 → 한국어. 원본 문구가 바뀌어 찾지 못한 항목은 빌드 때 경고만 하고 영어로 남아요. 세 번째 값 \"all\"은 같은 문구가 여러 곳에 있을 때 모두 바꾼다는 뜻이에요.",
+ "ui": [
+  [
+   "<html lang=\"en\">",
+   "<html lang=\"ko\">"
+  ],
+  [
+   "<div id=\"load\">Laying out…</div>",
+   "<div id=\"load\">배치하는 중…</div>"
+  ],
+  [
+   "Double-click a box to open it. Drag to move. Scroll or +/− to zoom. Right-click to ask. Pick a commit below to see what changed.",
+   "상자를 더블클릭하면 열려요. 끌어서 옮기고, 스크롤이나 +/−로 확대해요. 오른쪽 클릭으로 질문해요. 아래 커밋을 고르면 바뀐 곳을 보여 줘요."
+  ],
+  [
+   "aria-label=\"Ask about this box\"",
+   "aria-label=\"이 상자에 질문\""
+  ],
+  [
+   "aria-label=\"Close\">×",
+   "aria-label=\"닫기\">×",
+   "all"
+  ],
+  [
+   "placeholder=\"Ask about this…\"><button type=\"submit\">Ask</button>",
+   "placeholder=\"이 상자에 대해 질문…\"><button type=\"submit\">질문</button>"
+  ],
+  [
+   "<button id=\"openChg\" type=\"button\">Open changes</button>",
+   "<button id=\"openChg\" type=\"button\">변경 내용 열기</button>"
+  ],
+  [
+   "<span class=\"lbl\">Commits</span>",
+   "<span class=\"lbl\">커밋</span>"
+  ],
+  [
+   "aria-label=\"Commits\"",
+   "aria-label=\"커밋\""
+  ],
+  [
+   "title=\"Back to the current code (Esc)\">Now</button>",
+   "title=\"현재 코드로 돌아가기 (Esc)\">현재</button>"
+  ],
+  [
+   "<a id=\"diffEd\" href=\"#\" rel=\"noopener\">Open in editor</a>",
+   "<a id=\"diffEd\" href=\"#\" rel=\"noopener\">편집기에서 열기</a>"
+  ],
+  [
+   "<button id=\"diffCp\" type=\"button\">Copy git command</button>",
+   "<button id=\"diffCp\" type=\"button\">git 명령 복사</button>"
+  ],
+  [
+   "<button id=\"diffAsk\" type=\"button\">Ask</button>",
+   "<button id=\"diffAsk\" type=\"button\">질문</button>"
+  ],
+  [
+   "aria-label=\"Zoom out\" title=\"Zoom out (−)\"",
+   "aria-label=\"축소\" title=\"축소 (−)\""
+  ],
+  [
+   "aria-label=\"Zoom in\" title=\"Zoom in (+)\"",
+   "aria-label=\"확대\" title=\"확대 (+)\""
+  ],
+  [
+   "aria-label=\"Colour theme\" title=\"Colour theme (T)\"",
+   "aria-label=\"색 테마\" title=\"색 테마 (T)\""
+  ],
+  [
+   "<option value=\"auto\">Auto</option><option value=\"light\">Light</option><option value=\"dark\">Dark</option><option value=\"pastel\">Pastel</option><option value=\"blueprint\">Blueprint</option><option value=\"neon\">Neon</option>",
+   "<option value=\"auto\">자동</option><option value=\"light\">밝게</option><option value=\"dark\">어둡게</option><option value=\"pastel\">파스텔</option><option value=\"blueprint\">청사진</option><option value=\"neon\">네온</option>"
+  ],
+  [
+   "<button id=\"fit\" type=\"button\" title=\"Fit (0)\">Fit</button><button id=\"tidy\" type=\"button\">Tidy</button><button id=\"reset\" type=\"button\">Close all</button>",
+   "<button id=\"fit\" type=\"button\" title=\"화면에 맞추기 (0)\">맞추기</button><button id=\"tidy\" type=\"button\" title=\"끌어 옮긴 상자를 원래 자리로\">정리</button><button id=\"reset\" type=\"button\">모두 닫기</button>"
+  ],
+  [
+   "\"Double-click to close\" : \"Double-click to open\"",
+   "\"더블클릭하면 닫혀요\" : \"더블클릭하면 열려요\""
+  ],
+  [
+   "`${cs.length} ${isT ? (AG === \"Agents\" ? \"agent\" : AG) + \" turns\" : \"commits\"}`",
+   "`${isT ? (AG === \"Agents\" ? \"에이전트\" : AG) + \" 작업\" : \"커밋\"} ${cs.length}개`"
+  ],
+  [
+   "` · ${span.add.length} new, ${span.del.length} gone arrows`",
+   "` · 새 화살표 ${span.add.length}개, 사라진 화살표 ${span.del.length}개`"
+  ],
+  [
+   "` · ${out} files off the map`",
+   "` · 지도 밖 파일 ${out}개`"
+  ],
+  [
+   " · ${c.files.length} files</div>",
+   " · 파일 ${c.files.length}개</div>"
+  ],
+  [
+   "\"Loading…\"",
+   "\"불러오는 중…\""
+  ],
+  [
+   "\"The diff isn't available here. Copy the git command, or open the file in your editor.\"",
+   "\"여기서는 변경 내용을 볼 수 없어요. git 명령을 복사하거나 편집기에서 파일을 여세요.\""
+  ],
+  [
+   "\"The diff isn't available here. Copy the git command.\"",
+   "\"여기서는 변경 내용을 볼 수 없어요. git 명령을 복사하세요.\""
+  ],
+  [
+   "flash(\"Copied: \"",
+   "flash(\"복사했어요: \"",
+   "all"
+  ],
+  [
+   "\"Asking Claude isn't available here.\"",
+   "\"여기서는 Claude에게 질문할 수 없어요.\""
+  ],
+  [
+   "\"Explain this change\", await changeContext(id)",
+   "\"이 변경 설명\", await changeContext(id)"
+  ],
+  [
+   "`<div class=\"tr more\">${n.columns.length - TROWS} more</div>`",
+   "`<div class=\"tr more\">${n.columns.length - TROWS}개 더</div>`"
+  ],
+  [
+   "n.tables + \" tables\"",
+   "n.tables + \"개 테이블\""
+  ],
+  [
+   "meta = `${kilo(n.lines)} lines`",
+   "meta = `${kilo(n.lines)}줄`"
+  ],
+  [
+   "meta = `${n.files} file${n.files === 1 ? \"\" : \"s\"} · ${kilo(n.lines)} lines`",
+   "meta = `파일 ${n.files}개 · ${kilo(n.lines)}줄`"
+  ],
+  [
+   "[\"Explain this\", \"What is this box for, and how does it work, in plain words?\"]",
+   "[\"이 상자 설명\", \"What is this box for, and how does it work, in plain words?\"]"
+  ],
+  [
+   "[\"How does it connect?\", ",
+   "[\"무엇과 연결되나요?\", "
+  ],
+  [
+   "[\"What's risky here?\", ",
+   "[\"바꾸면 위험한 곳은?\", "
+  ],
+  [
+   "btn(\"Show the diff\", \"diff\")",
+   "btn(\"변경 내용 보기\", \"diff\")"
+  ],
+  [
+   "btn(\"Explain this change\", \"chg\")",
+   "btn(\"이 변경 설명\", \"chg\")"
+  ],
+  [
+   "btn(\"Tour these changes\", \"tour\")",
+   "btn(\"변경 둘러보기\", \"tour\")"
+  ],
+  [
+   "btn(\"Ask a question…\", \"ask\")",
+   "btn(\"직접 질문하기…\", \"ask\")"
+  ],
+  [
+   "btn(\"Copy for Claude Code\", \"copy\")",
+   "btn(\"Claude Code용 프롬프트 복사\", \"copy\")"
+  ],
+  [
+   "\"Copied. Paste it into Claude Code.\"",
+   "\"복사했어요. Claude Code에 붙여 넣으세요.\""
+  ],
+  [
+   "\"Couldn't copy here.\"",
+   "\"여기서는 복사할 수 없어요.\""
+  ],
+  [
+   "\" (paste it into Claude Code)\"",
+   "\" (Claude Code에 붙여 넣으세요)\""
+  ],
+  [
+   "D.source ? \"Reading the code…\" : \"Thinking…\"",
+   "D.source ? \"코드를 읽는 중…\" : \"생각하는 중…\""
+  ],
+  [
+   "`Thinking… (read ${code.full} file${code.full === 1 ? \"\" : \"s\"}${code.outl ? `, outlines of ${code.outl} more` : \"\"})` : \"Thinking…\"",
+   "`생각하는 중… (파일 ${code.full}개를 읽고${code.outl ? `, ${code.outl}개는 개요만 봄` : \"\"})` : \"생각하는 중…\""
+  ],
+  [
+   "\"Asking Claude isn't allowed here. Use Copy for Claude Code instead.\"",
+   "\"여기서는 Claude에게 질문할 수 없어요. 'Claude Code용 프롬프트 복사'를 쓰세요.\""
+  ],
+  [
+   "\"Too many questions at once. Try again in a minute.\"",
+   "\"질문이 너무 많아요. 1분 뒤에 다시 해 주세요.\""
+  ],
+  [
+   "\"Stopped.\"",
+   "\"멈췄어요.\""
+  ],
+  [
+   "\"Couldn't get an answer.\"",
+   "\"답을 받지 못했어요.\""
+  ],
+  [
+   "`${fs_.length === 1 ? \"flow\" : fs_.length + \" flows\"}${old ? \" · old\" : \"\"}`",
+   "`${fs_.length === 1 ? \"흐름\" : \"흐름 \" + fs_.length + \"개\"}${old ? \" · 이전\" : \"\"}`"
+  ],
+  [
+   "f.title + (f.stale ? \" (out of date)\" : \"\")",
+   "f.title + (f.stale ? \" (오래됨)\" : \"\")"
+  ],
+  [
+   "title=\"Open: ${title}\"",
+   "title=\"열기: ${title}\""
+  ],
+  [
+   ">Open flow: ${esc(f.title)}${f.stale ? \" (out of date)\" : \"\"}<",
+   ">흐름 열기: ${esc(f.title)}${f.stale ? \" (오래됨)\" : \"\"}<"
+  ],
+  [
+   "flash(\"Updated from the latest code\")",
+   "flash(\"최신 코드로 업데이트했어요\")"
+  ],
+  [
+   "flash(\"Code changed: updating the map…\")",
+   "flash(\"코드가 바뀌어 지도를 업데이트하는 중…\")"
+  ],
+  [
+   "flash(\"Couldn't rebuild the map. See the terminal running the live atlas.\")",
+   "flash(\"지도를 다시 만들지 못했어요. live atlas를 실행 중인 터미널을 확인하세요.\")"
+  ],
+  [
+   "aria-label=\"Claude turns\"",
+   "aria-label=\"Claude 작업\""
+  ],
+  [
+   "aria-label=\"Diff\"",
+   "aria-label=\"변경 내용\""
+  ],
+  [
+   "\"Agent turns\" : `${AG} turns`",
+   "\"에이전트 작업\" : `${AG} 작업`"
+  ]
+ ],
+ "answers": [
+  [
+   "\"Answer in at most 120 words of plain sentences or a short list.",
+   "\"Always answer in Korean (한국어); keep box, file, table and code names exactly as written. Answer in at most 120 words of plain sentences or a short list."
+  ],
+  [
+   "\"Answer briefly, as a diagram or a short list where that's clearer.\";",
+   "\"Answer briefly in Korean, as a diagram or a short list where that's clearer.\";"
+  ]
+ ]
+}
