@@ -32,6 +32,32 @@ groups, then files.
 **Drill down.** Double-click a box to open it in place. Arrows attach to the deepest open box, and arrows
 leaving an open box merge at a gateway dot on its border, labelled with how they talk (HTTPS, SQL, actions).
 Hover for one line about any box. Drag boxes wherever you like; Atlas remembers where you put them.
+Press `Ctrl+K` (or `/`) to find a box, file or table by name, path or summary: the boxes above it open and the map
+centres on it.
+
+**See what a change would reach.** Right-click a box and pick *What depends on this?* (or select it and press `I`).
+Every box whose code uses it lights up: orange where it uses it directly, pale orange where it gets there through
+other code, and the rest fades. The bar on top counts the files, and *Open them* opens just enough boxes to show them.
+It follows the arrows backwards, so it knows what the map knows: imports, the links in the model and foreign keys.
+
+**Read the numbers.** *Metrics* (`M`) shades boxes by a number and writes it in the corner: *Size* (lines of code),
+*Used by* (files and boxes outside it that use it), *Uses* (what outside it it uses) and *Instability*
+(uses ÷ (used by + uses): near 0, much rests on it; near 1, it rests on much). Each counts at whatever level is open,
+so a group's number is the group's. The tooltip gives all four. The build lists the files the most other files import.
+
+**See who knows the code.** With `"owners": true` in the model (off by default, since names reach the page), each box
+says who `CODEOWNERS` names for it and who changed it in the commits read, and *Metrics* gains *People*: how many
+people changed it (1 means one person knows it). The build lists the code one person changed (nearly) alone.
+
+**Find code nothing uses.** The build lists code files that nothing on the map imports or links to, and *Hotspots*
+gives them a dashed border. Entry points are left out: tests, config, scripts, framework pages and routes,
+`main`/`cli`/`server` files, executables, and files a `package.json`, workflow or HTML page names. It checks JS/TS,
+Python and Rust, whose imports name files. A file it gets wrong (a plugin another tool loads, say) goes in the model's
+`"entries"` globs. It is a list to look at, not to delete from.
+
+**Take it elsewhere.** *Export* turns what is open into Mermaid (copied, to paste into a README or a doc: open boxes
+become subgraphs, rule breaks stay red and cycles amber), or downloads it as an SVG or PNG picture, colours and all.
+For docs kept current in CI, `build.mjs --mermaid docs/map.mmd` writes the map down to its groups.
 
 **See the database.** The datastore holds the real tables: columns, primary and foreign keys, and arrows from
 the code that uses each table. Reads Drizzle, JPA `@Entity`, SQL `CREATE TABLE`, Prisma, and Ecto schemas and
@@ -44,6 +70,9 @@ SeaORM `table_name`.
 **See what changed.** A timeline of recent commits runs along the bottom. Pick a commit, or drag across several,
 and the boxes that changed light up with `+added −removed` counts, brighter for bigger changes. New arrows show
 in green, removed ones dashed. "Open changes" opens just the boxes needed to show the changed files.
+Built with `--base main`, the page opens on *This branch* (`B`): everything the branch changed since it left `main`,
+uncommitted work and new files included, the way a pull request would show it. The build also lists the arrows the
+branch adds and any that break a rule.
 
 ![Picking a commit, opening the changes, reading a diff](docs/history.gif)
 
@@ -272,7 +301,7 @@ arrows. `skills/atlas/SKILL.md` has the details for each language.
 - `skills/atlas/viewer.html` is the page: ELK.js layout, hand-drawn bundled arrows, no framework.
 
 ```
-node skills/atlas/build.mjs <repo>/.atlas/model.json --summary    # also: --commits N, --since DATE, --no-history, --no-source, --share
+node skills/atlas/build.mjs <repo>/.atlas/model.json --summary    # also: --base BRANCH, --commits N, --since DATE, --no-history, --no-source, --share
 ```
 
 See `skills/atlas/SKILL.md` for the model schema, and `skills/atlas/examples/shelf.json` for a full example.
