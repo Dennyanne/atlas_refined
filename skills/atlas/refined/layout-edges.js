@@ -5,10 +5,27 @@ function visibleEdges(has = (id) => pos.has(id)) {
     const s = rep(e.s), t = rep(e.t);
     if (s === t || !has(s) || !has(t) || chains.get(t).includes(s) || chains.get(s).includes(t)) continue;
     const fwd = s < t, k = fwd ? s + "|" + t : t + "|" + s;
-    const v = m.get(k) || { a: fwd ? s : t, b: fwd ? t : s, ab: 0, ba: 0, w: 0, l: new Set() };
+    const v = m.get(k) || { a: fwd ? s : t, b: fwd ? t : s, ab: 0, ba: 0, abc: 0, bac: 0, w: 0, l: new Set(), bad: false, cyc: false };
     fwd ? v.ab++ : v.ba++; v.w += e.w; e.l.forEach((x) => v.l.add(x)); m.set(k, v);
+    // only code importing code makes a cycle: not foreign keys, webhooks or other links the model draws by hand
+    if (N.get(e.s).kind === "file" && N.get(e.t).kind === "file") fwd ? v.abc++ : v.bac++;
+    if (BAD.has(e.s + ">" + e.t)) v.bad = true;
   }
-  return [...m.values()];
+  const list = [...m.values()];
+  // cycles among the boxes shown: Tarjan's strongly connected components over the arrows as drawn
+  const out = new Map(), idx = new Map(), low = new Map(), stack = [], on = new Set(); let i = 0;
+  for (const v of list) { if (v.abc) (out.get(v.a) || out.set(v.a, []).get(v.a)).push(v.b); if (v.bac) (out.get(v.b) || out.set(v.b, []).get(v.b)).push(v.a); }
+  cycOf = new Map();
+  const visit = (x) => {
+    idx.set(x, i); low.set(x, i++); stack.push(x); on.add(x);
+    for (const y of out.get(x) || []) { if (!idx.has(y)) { visit(y); low.set(x, Math.min(low.get(x), low.get(y))); } else if (on.has(y)) low.set(x, Math.min(low.get(x), idx.get(y))); }
+    if (low.get(x) !== idx.get(x)) return;
+    const comp = []; let y; do { y = stack.pop(); on.delete(y); comp.push(y); } while (y !== x);
+    if (comp.length > 1) for (const z of comp) cycOf.set(z, comp);
+  };
+  for (const x of out.keys()) if (!idx.has(x)) visit(x);
+  for (const v of list) v.cyc = !!cycOf.get(v.a) && cycOf.get(v.a) === cycOf.get(v.b) && (v.abc > 0 || v.bac > 0);
+  return list;
 }
 function side(r, other) {
   const cx = r.x + r.w / 2, cy = r.y + r.h / 2, ox = other.x + other.w / 2, oy = other.y + other.h / 2;
@@ -37,7 +54,7 @@ function bundles(has) {
     const ca = A[i], cb = B[i], fwd = ca < cb, k = fwd ? ca + "|" + cb : cb + "|" + ca;
     const t = trunks.get(k) || trunks.set(k, { box: A[i - 1], a: fwd ? ca : cb, b: fwd ? cb : ca, ab: 0, ba: 0, w: 0, l: new Set(), ends: new Set(), es: [] }).get(k);
     if (fwd) { t.ab += e.ab; t.ba += e.ba; } else { t.ab += e.ba; t.ba += e.ab; }
-    t.w += e.w; e.l.forEach((x) => t.l.add(x)); t.ends.add(e.a); t.ends.add(e.b); t.es.push(e);
+    t.w += e.w; e.l.forEach((x) => t.l.add(x)); t.ends.add(e.a); t.ends.add(e.b); t.es.push(e); t.bad ||= e.bad; t.cyc ||= e.cyc;
     for (const [n, box, other] of [[e.a, ca, cb], [e.b, cb, ca]]) if (n !== box) {
       const bk = n + "|" + box + "|" + other;
       const br = branches.get(bk) || branches.set(bk, { n, box, other, w: 0, trunk: k }).get(bk);
@@ -51,7 +68,7 @@ function keepShown(trunks, hotTrunk) {
   const maxW = new Map();
   for (const t of trunks.values()) maxW.set(t.box, Math.max(maxW.get(t.box) || 0, t.w));
   const isQuiet = (id) => chains.get(id).some((x) => N.get(x).quiet);
-  for (const [k, t] of trunks) if (!((hotTrunk && hotTrunk(t)) || (!isQuiet(t.a) && !isQuiet(t.b) && !(t.box !== D.root && t.w < maxW.get(t.box) * 0.15)))) trunks.delete(k);
+  for (const [k, t] of trunks) if (!(t.bad || (hotTrunk && hotTrunk(t)) || (!isQuiet(t.a) && !isQuiet(t.b) && !(t.box !== D.root && t.w < maxW.get(t.box) * 0.15)))) trunks.delete(k);
 }
 // ELK's route for one drawn line, while every box it touches still sits where ELK put it (a dragged box falls back to a curve).
 function routeOf(id, ends) {
@@ -91,7 +108,7 @@ function renderEdges() {
   const labelAt = (t, x, y, isHot) => {
     const lab = trunkLabel(t), lw = labelWidth(lab);
     placedLabels.push({ x: x - lw / 2, y: y - 11, w: lw, h: 22 });
-    return `<g class="lb${isHot ? " hot" : ""}"><rect x="${x - lw / 2}" y="${y - 11}" width="${lw}" height="22" rx="11"/><text x="${x}" y="${y + 4}" text-anchor="middle">${esc(lab)}</text></g>`;
+    return `<g class="lb${isHot ? " hot" : ""}${t.bad ? " bad" : ""}"><rect x="${x - lw / 2}" y="${y - 11}" width="${lw}" height="22" rx="11"/><text x="${x}" y="${y + 4}" text-anchor="middle">${esc(lab)}</text></g>`;
   };
   // trunks ELK routed: the trunk runs gateway to gateway, each branch from a box inside to its gateway
   const brOf = new Map();
@@ -113,13 +130,13 @@ function renderEdges() {
       // inner gateway: where a branch leaves a group inside the open box
       if (sg.fromPort) { const [x, y] = sg.out ? r.pts[0] : r.pts.at(-1); dots += `<circle class="gw${bHot ? " hot" : ""}" cx="${x}" cy="${y}" r="3.5"/>`; }
     }
-    paths += `<path class="e${isHot ? " hot" : ""}${t.w <= 2 ? " weak" : ""}" stroke-width="${sw(t.w)}" d="${polyD(pts)}"/>`;
+    paths += `<path class="e${isHot ? " hot" : ""}${t.bad ? " bad" : t.cyc ? " cyc" : ""}${t.w <= 2 && !t.bad && !t.cyc ? " weak" : ""}" stroke-width="${sw(t.w)}" d="${polyD(pts)}"/>`;
     const cls = `ah${isHot ? " hot" : ""}`;
     if (t.ab) heads += `<path class="${cls}" d="${arrowD(pts.at(-2), pts.at(-1))}"/>`;
     if (t.ba) heads += `<path class="${cls}" d="${arrowD(pts[1], pts[0])}"/>`;
     for (const [box, [x, y]] of [[t.a, pts[0]], [t.b, pts.at(-1)]]) if (isOpen(box)) dots += `<circle class="gw${isHot ? " hot" : ""}" cx="${x}" cy="${y}" r="4.5"/>`;
     const lab = trunkLabel(t);
-    if (lab && (labelled(t) || isHot)) {
+    if (lab && (labelled(t) || isHot || t.bad)) {
       if (tr.label) labels += labelAt(t, tr.label.x + tr.label.w / 2, tr.label.y + tr.label.h / 2, isHot);
       else { let best = null; for (let s = 0; s < pts.length - 1; s++) { const L = Math.abs(pts[s + 1][0] - pts[s][0]) + Math.abs(pts[s + 1][1] - pts[s][1]); if (!best || L > best.L) best = { L, x: (pts[s][0] + pts[s + 1][0]) / 2, y: (pts[s][1] + pts[s + 1][1]) / 2 }; } labels += labelAt(t, best.x, best.y, isHot); }
     }
@@ -139,8 +156,8 @@ function renderEdges() {
     const c = curve(x1, y1, dx1, dy1, x2, y2, dx2, dy2);
     const isHot = hotTrunk(t);
     const ms = t.ba ? ' marker-start="url(#ah)"' : "", me = t.ab ? ' marker-end="url(#ah)"' : "";
-    paths += `<path class="e${isHot ? " hot" : ""}${t.w <= 2 ? " weak" : ""}" stroke-width="${sw(t.w)}" d="${c.d}"${ms}${me}/>`;
+    paths += `<path class="e${isHot ? " hot" : ""}${t.bad ? " bad" : t.cyc ? " cyc" : ""}${t.w <= 2 && !t.bad && !t.cyc ? " weak" : ""}" stroke-width="${sw(t.w)}" d="${c.d}"${ms}${me}/>`;
     for (const [box, x, y] of [[t.a, x1, y1], [t.b, x2, y2]]) if (isOpen(box)) dots += `<circle class="gw${isHot ? " hot" : ""}" cx="${x}" cy="${y}" r="4.5"/>`;
     const lab = trunkLabel(t);
-    if (lab && (labelled(t) || isHot)) labels += labelAt(t, c.mx, c.my, isHot);
+    if (lab && (labelled(t) || isHot || t.bad)) labels += labelAt(t, c.mx, c.my, isHot);
   }

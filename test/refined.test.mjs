@@ -31,6 +31,15 @@ test("the refined page has the ELK routing, one-line headers and Korean labels",
   assert.match(html, /Always answer in Korean/);
 });
 
+test("the refined layout still draws rule breaks and cycles, in Korean", () => {
+  const { html } = refine(viewer);
+  assert.match(html, /t\.bad \|\|= e\.bad; t\.cyc \|\|= e\.cyc/, "layout-edges.js marks trunks that break a rule or go round a cycle");
+  assert.match(html, /cycOf = new Map\(\)/);
+  assert.match(html, /"규칙 위반"/);
+  assert.match(html, />핫스팟<\/button>/);
+  assert.doesNotMatch(html, /"breaks a rule"/);
+});
+
 test("a refinement whose upstream text is gone is skipped, not half applied", () => {
   const broken = viewer.replace("function visibleEdges() {", "function visibleEdgesRenamed() {");
   const { html, skipped } = refine(broken);
