@@ -35,6 +35,11 @@ Hover for one line about any box. Drag boxes wherever you like; Atlas remembers 
 Press `Ctrl+K` (or `/`) to find a box, file or table by name, path or summary: the boxes above it open and the map
 centres on it.
 
+**See what a change would reach.** Right-click a box and pick *What depends on this?* (or select it and press `I`).
+Every box whose code uses it lights up: orange where it uses it directly, pale orange where it gets there through
+other code, and the rest fades. The bar on top counts the files, and *Open them* opens just enough boxes to show them.
+It follows the arrows backwards, so it knows what the map knows: imports, the links in the model and foreign keys.
+
 **See the database.** The datastore holds the real tables: columns, primary and foreign keys, and arrows from
 the code that uses each table. Reads Drizzle, JPA `@Entity`, SQL `CREATE TABLE`, Prisma, and Ecto schemas and
 migrations, and `CREATE TABLE` in JS and Python strings (apps that create their tables from code). Raw SQL in JS,

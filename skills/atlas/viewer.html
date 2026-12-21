@@ -121,6 +121,18 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-se
 #find li b{font:600 14px Inter,sans-serif}
 #find li span{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #find .none{padding:10px 12px;color:var(--mute);font-size:13px}
+/* Impact (I): what depends on the picked box. Orange: uses it directly; pale orange: through other code */
+.impact .n:not(.imp-s):not(.imp-1):not(.imp-2):not(.imp-c){opacity:.22}
+.impact .e{stroke-opacity:.1}
+.n.imp-s:not(.open){outline:2.5px solid var(--ink);outline-offset:2px}
+.n.imp-1:not(.open){box-shadow:0 0 0 3px #e0571f}
+.n.imp-2:not(.open){box-shadow:0 0 0 2px color-mix(in srgb,#e0571f 45%,transparent)}
+#impact{position:fixed;z-index:6;left:50%;top:14px;transform:translateX(-50%);display:none;align-items:baseline;gap:10px;max-width:min(760px,calc(100vw - 32px));background:var(--card);border:1px solid #e0571f;border-radius:8px;padding:6px 8px 6px 12px;font-size:13px}
+#impact.on{display:flex}
+#impact b{font:600 14px "Space Grotesk",Inter,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#impact span{color:var(--mute);white-space:nowrap}
+#impact button{font:500 13px Inter,sans-serif;border:1px solid color-mix(in srgb,var(--line) 35%,transparent);background:none;color:var(--ink);border-radius:6px;padding:3px 8px;cursor:pointer;white-space:nowrap}
+#impact button.x{border:0;font-size:18px;line-height:1;padding:2px 6px;color:var(--mute)}
 #legend{position:fixed;left:16px;top:14px;z-index:5;display:none;gap:14px;font-size:12px;color:var(--mute);background:var(--card);border:1px solid color-mix(in srgb,var(--line) 25%,transparent);border-radius:8px;padding:6px 10px}
 #legend.on{display:flex}
 #legend i{display:inline-block;width:18px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:6px}
@@ -205,6 +217,7 @@ svg#edges.hide{opacity:0}
 <div id="stage"><div id="world"><svg id="edges"></svg></div></div>
 <div id="tip"></div>
 <div id="legend" aria-live="polite"></div>
+<div id="impact" role="status"><b id="impT"></b><span id="impM"></span><button id="impOpen" type="button">Open them</button><button class="x" id="impX" type="button" aria-label="Close">×</button></div>
 <div id="find" role="dialog" aria-label="Search the map"><input id="findQ" type="search" placeholder="Find a box, file or table…" autocomplete="off" spellcheck="false" aria-controls="findL"><ul id="findL" role="listbox"></ul></div>
 <div id="hint">Double-click a box to open it. Drag to move. Scroll or +/− to zoom. Right-click to ask. Pick a commit below to see what changed.</div>
 <div id="menu" role="menu"></div>
@@ -365,6 +378,28 @@ for (const v of D.violations || []) (BAD.get(v.s + ">" + v.t) || BAD.set(v.s + "
 const ruleText = (r) => `${N.get(r.from)?.name || r.from} ${r.to ? `must not use ${N.get(r.to)?.name || r.to}` : `may only use ${r.only.map((x) => N.get(x)?.name || x).join(", ")}`}${r.why ? `: ${r.why}` : ""}`;
 for (const n of D.nodes) if (n.revs) for (const id of chains.get(n.id)) HEAT.set(id, (HEAT.get(id) || 0) + n.revs * Math.max(1, n.lines || 0));
 let heat = false;
+// Impact (I, or right-click → "What depends on this?"): arrows run from the code that uses something to what it
+// uses, so walking them backwards from the files under the picked box finds everything that would feel a change
+// there: 1 = uses it directly, 2+ = through other code. Every arrow counts, links and foreign keys included.
+const RDEP = new Map();
+for (const e of D.edges) (RDEP.get(e.t) || RDEP.set(e.t, []).get(e.t)).push(e.s);
+let impact = null;
+function computeImpact(id) {
+  const inside = (x) => chains.get(x).includes(id), dist = new Map(), q = [];
+  for (const n of D.nodes) if (inside(n.id)) { dist.set(n.id, 0); q.push(n.id); }
+  for (let i = 0; i < q.length; i++) for (const s of RDEP.get(q[i]) || []) if (!dist.has(s)) { dist.set(s, dist.get(q[i]) + 1); q.push(s); }
+  const best = new Map(), hit = [...dist].filter(([, d]) => d > 0);
+  for (const [x, d] of hit) for (const a of chains.get(x)) if (!inside(a) && !chains.get(id).includes(a)) best.set(a, Math.min(best.get(a) ?? 1e9, d));
+  const files = hit.filter(([x]) => N.get(x).kind === "file");
+  return { id, inside, best, files: files.map(([x]) => x), direct: files.filter(([, d]) => d === 1).length, other: hit.length - files.length };
+}
+function impClass(id) {
+  if (!impact) return "";
+  if (impact.inside(id)) return " imp-s";
+  if (chains.get(impact.id).includes(id)) return " imp-c";
+  const d = impact.best.get(id);
+  return d === 1 ? " imp-1" : d > 1 ? " imp-2" : "";
+}
 const legend = document.getElementById("legend");
 function couplingNow() {
   if (!heat || chg || !CPL.length) return [];
@@ -397,7 +432,7 @@ function renderNodes() {
     el.style.setProperty("--heat", cg ? Math.min(1, Math.log10(1 + cg.add + cg.del) / Math.log10(1 + chgMax)).toFixed(2) : 0);
     const hs = hotOn && HEAT.get(id) ? Math.sqrt(HEAT.get(id) / hotMax) : 0;
     el.style.setProperty("--hot", hs.toFixed(2));
-    el.className = `n k-${n.kind}${cg ? " chg" : ""}${cg?.added ? " added" : ""}${isOpen(id) ? " open" : ""}${canOpen(id) && !isOpen(id) ? " can" : ""}${fresh ? " new" : ""}${sel === id ? " sel" : ""}${hs ? " hs" : ""}`;
+    el.className = `n k-${n.kind}${cg ? " chg" : ""}${cg?.added ? " added" : ""}${isOpen(id) ? " open" : ""}${canOpen(id) && !isOpen(id) ? " can" : ""}${fresh ? " new" : ""}${sel === id ? " sel" : ""}${hs ? " hs" : ""}${impClass(id)}`;
     el.style.zIndex = chains.get(id).length;
     if (fresh) el.style.setProperty("--band", `var(--b${bandOf.get(id)})`);
     el.innerHTML = nodeHTML(n);
@@ -665,6 +700,8 @@ function showTip(id) {
     const nm = (x) => esc(N.get(x).kind === "file" ? N.get(x).path : N.get(x).name);
     tip.innerHTML += `<div class="m" style="color:var(--rm)">Breaks a rule:<br>${broken.slice(0, 3).map((v) => `${nm(v.s)} → ${nm(v.t)} (${esc(ruleText(RULES[v.r]))})`).join("<br>")}${broken.length > 3 ? `<br>…and ${broken.length - 3} more` : ""}</div>`;
   }
+  const impD = impact && !impact.inside(id) ? impact.best.get(id) : null;
+  if (impD) tip.innerHTML += `<div class="m" style="color:#e0571f">Uses ${esc(N.get(impact.id).name)} ${impD === 1 ? "directly" : `through ${impD - 1} step${impD === 2 ? "" : "s"} of other code`}</div>`;
   const cyc = cycOf.get(id);
   if (cyc) tip.innerHTML += `<div class="m" style="color:#d98a00">In a cycle with ${cyc.filter((x) => x !== id).map((x) => esc(N.get(x).name)).join(", ")}: each reaches the other through the arrows</div>`;
   if (heat && !cg && HEAT.get(id)) {
@@ -972,10 +1009,36 @@ const PRESETS = [
   ["How does it connect?", "What does this box depend on, what depends on it, and what flows between them?"],
   ["What's risky here?", "Where would a change to this box most likely break something else? Name the boxes."],
 ];
+const impBox = document.getElementById("impact");
+function setImpact(id) {
+  impact = id ? computeImpact(id) : null;
+  document.body.classList.toggle("impact", !!impact); impBox.classList.toggle("on", !!impact);
+  if (impact) {
+    const n = N.get(id), f = impact.files.length;
+    document.getElementById("impT").textContent = `What depends on ${n.kind === "file" ? n.path : n.name}`;
+    document.getElementById("impM").textContent = f || impact.other ? `${f} file${f === 1 ? "" : "s"} (${impact.direct} directly)${impact.other ? ` and ${impact.other} other box${impact.other === 1 ? "" : "es"}` : ""}` : "Nothing on the map uses it";
+    document.getElementById("impOpen").style.display = f ? "" : "none";
+    sel = null;
+  }
+  renderNodes(); paintSelection();
+}
+document.getElementById("impX").onclick = () => setImpact(null);
+// Open just enough boxes to show what depends on it: down to files when there are few, to groups otherwise.
+document.getElementById("impOpen").onclick = () => {
+  if (!impact) return;
+  const targets = impact.files.length <= 30 ? impact.files : [...new Set(impact.files.map((f) => N.get(f).parent))];
+  for (const t of targets) for (const a of chains.get(t).slice(0, -1)) open.add(a);
+  refresh(); setTimeout(fitAll, 460);
+};
+addEventListener("keydown", (ev) => {
+  if (ev.target.closest?.("input,textarea,select") || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.key === "i" || ev.key === "I") { if (impact) setImpact(null); else if (sel) setImpact(sel); }
+  if (ev.key === "Escape" && impact) setImpact(null);
+});
 function openMenu(id, x, y) {
   const btn = (label, act) => `<button type="button" role="menuitem" data-act="${act}">${label}</button>`;
   const changed = chg?.has(id), isFile = N.get(id).kind === "file";
-  menu.innerHTML = `<div class="h">${esc(N.get(id).name)}</div>` + (changed && isFile ? btn("Show the diff", "diff") : "") + (changed && sampler ? btn("Explain this change", "chg") : "") + (changed ? btn("Tour these changes", "tour") : "") + (sampler ? PRESETS.map((p, i) => btn(p[0], "p" + i)).join("") + btn("Ask a question…", "ask") : "") + btn("Copy for Claude Code", "copy")
+  menu.innerHTML = `<div class="h">${esc(N.get(id).name)}</div>` + (changed && isFile ? btn("Show the diff", "diff") : "") + (changed && sampler ? btn("Explain this change", "chg") : "") + (changed ? btn("Tour these changes", "tour") : "") + (sampler ? PRESETS.map((p, i) => btn(p[0], "p" + i)).join("") + btn("Ask a question…", "ask") : "") + (id !== D.root ? btn("What depends on this?", "impact") : "") + btn("Copy for Claude Code", "copy")
     + flowsOf(N.get(id)).filter((f) => f.url).map((f) => `<a role="menuitem" href="${esc(f.url)}" target="_blank" rel="noopener">Open flow: ${esc(f.title)}${f.stale ? " (out of date)" : ""}</a>`).join("");
   menu.dataset.id = id; menu.classList.add("on");
   menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + "px"; menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + "px";
@@ -997,6 +1060,7 @@ menu.addEventListener("click", async (ev) => {
     return;
   }
   if (act === "diff") { showDiff(N.get(id).path); return; }
+  if (act === "impact") { setImpact(id); return; }
   if (act === "tour") {
     const cs = picked(), a = cs[0], b = cs[cs.length - 1];
     const cmd = a.ra ? `/change-tour ${shq(a.ra + ".." + b.rb)}` : cur.a === cur.b ? `/change-tour ${shq(a.sh)}` : `/change-tour ${shq(a.sh + "^.." + b.sh)}`;

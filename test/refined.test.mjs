@@ -38,6 +38,8 @@ test("the refined layout still draws rule breaks and cycles, in Korean", () => {
   assert.match(html, /"규칙 위반"/);
   assert.match(html, />핫스팟<\/button>/);
   assert.match(html, />찾기<\/button>/);
+  assert.match(html, /btn\("이걸 쓰는 곳 보기", "impact"\)/);
+  assert.match(html, />모두 열기<\/button>/);
   assert.match(html, /placeholder="상자, 파일, 테이블 찾기…"/);
   assert.doesNotMatch(html, /"breaks a rule"/);
 });

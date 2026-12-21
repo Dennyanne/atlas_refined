@@ -299,6 +299,26 @@
   [
    "No box, file or table matches",
    "맞는 상자, 파일, 테이블이 없어요"
+  ],
+  [
+   "<button id=\"impOpen\" type=\"button\">Open them</button>",
+   "<button id=\"impOpen\" type=\"button\">모두 열기</button>"
+  ],
+  [
+   "`What depends on ${n.kind === \"file\" ? n.path : n.name}`",
+   "`${n.kind === \"file\" ? n.path : n.name}을(를) 쓰는 곳`"
+  ],
+  [
+   "`${f} file${f === 1 ? \"\" : \"s\"} (${impact.direct} directly)${impact.other ? ` and ${impact.other} other box${impact.other === 1 ? \"\" : \"es\"}` : \"\"}` : \"Nothing on the map uses it\"",
+   "`파일 ${f}개 (직접 ${impact.direct}개)${impact.other ? `, 그 밖의 상자 ${impact.other}개` : \"\"}` : \"지도에서 이걸 쓰는 곳이 없어요\""
+  ],
+  [
+   "Uses ${esc(N.get(impact.id).name)} ${impD === 1 ? \"directly\" : `through ${impD - 1} step${impD === 2 ? \"\" : \"s\"} of other code`}",
+   "${esc(N.get(impact.id).name)}을(를) ${impD === 1 ? \"직접 써요\" : `다른 코드 ${impD - 1}단계를 거쳐 써요`}"
+  ],
+  [
+   "btn(\"What depends on this?\", \"impact\")",
+   "btn(\"이걸 쓰는 곳 보기\", \"impact\")"
   ]
  ],
  "answers": [
