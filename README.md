@@ -38,6 +38,19 @@ handler and its client, or code and the doc that describes it. That's a dependen
 for its commit count and what it changes with. It reads the same commits as the timeline (`--commits`, `--since`), and
 `--coupling-min N` (default 3) sets how many shared commits make a pair.
 
+**Check the boundaries.** Write the rules your architecture should keep into the model, such as "the website never
+touches the database directly" or "the core uses nothing but the shared helpers", and every arrow that breaks one
+turns red, labelled *breaks a rule*. `build.mjs --check` exits non-zero when any does, so CI can stop a change that
+crosses a line. Arrows that go round in a cycle, where boxes reach each other through their imports, turn amber at
+whatever level you have open, and the build lists the cycles between groups with the imports that close them.
+
+```json
+"rules": [
+  { "from": "web", "to": "db", "why": "pages go through the server" },
+  { "from": "core", "only": ["shared"], "why": "the core stays pure" }
+]
+```
+
 **See what Claude did.** With the plugin installed, every Claude turn that changes code becomes a mark on a
 second, purple row above the commits, labelled with what you asked. Pick one (or drag across several) to see what
 Claude touched, including work that isn't committed yet, edits made from the shell, and new arrows. The page

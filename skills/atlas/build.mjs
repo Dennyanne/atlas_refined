@@ -1241,6 +1241,51 @@ flows.forEach((f, i) => {
 });
 for (const f of flows) if (f.stale.length) warnings.push(`flow "${f.id}" is out of date: ${f.stale.length} function${f.stale.length > 1 ? "s" : ""} changed (run /flow ${f.id})`);
 
+// 6e. Rules and cycles. "rules" in the model says which way code may depend, by box id (any level):
+//   { "from": "web", "to": "db", "why": "the UI goes through the API" }     web must not reach db
+//   { "from": "domain", "only": ["shared"], "why": "the core stays pure" }  domain may reach only itself and shared
+// An "only" rule checks arrows to code, not to tables or outside services. Every arrow that breaks a rule is a
+// violation; --check makes the build exit 1 when there are any. Cycles between groups (strongly connected groups,
+// file arrows rolled up) are listed too; the page finds cycles among whatever boxes are open.
+const under = (id, box) => { for (let n = nodes.get(id); n; n = nodes.get(n.parent)) if (n.id === box) return true; return false; };
+const rules = [];
+for (const [i, r] of (Array.isArray(model.rules) ? model.rules : []).entries()) {
+  const ids = [r.from, ...(r.only ? [].concat(r.only) : [r.to])];
+  const bad = ids.filter((x) => typeof x !== "string" || !nodes.has(x));
+  if (!r.from || (!r.to && !r.only)) { warnings.push(`rule ${i + 1} needs "from" and "to" or "only"`); continue; }
+  if (bad.length) { warnings.push(`rule ${i + 1} names unknown box${bad.length > 1 ? "es" : ""} ${bad.map((x) => `"${x}"`).join(", ")}`); continue; }
+  rules.push({ from: r.from, ...(r.only ? { only: [].concat(r.only) } : { to: r.to }), why: r.why || "" });
+}
+const violations = [];
+for (const e of fileEdges.values()) rules.forEach((r, i) => {
+  if (!under(e.s, r.from)) return;
+  const breaks = r.to ? under(e.t, r.to) && !under(e.t, r.from)
+    : nodes.get(e.t).kind === "file" && !under(e.t, r.from) && !r.only.some((b) => under(e.t, b));
+  if (breaks) violations.push({ s: e.s, t: e.t, r: i });
+});
+const groupOf = (id) => nodes.get(id).parent;
+const gEdges = new Map();
+for (const e of fileEdges.values()) {
+  if (!e.s.startsWith("f:") || !e.t.startsWith("f:")) continue;
+  const a = groupOf(e.s), b = groupOf(e.t); if (a === b) continue;
+  (gEdges.get(a) || gEdges.set(a, new Map()).get(a)).set(b, (gEdges.get(a)?.get(b) || []).concat([[e.s, e.t]]));
+}
+const cycles = []; // Tarjan's strongly connected components over groups
+{
+  let idx = 0; const index = new Map(), low = new Map(), stack = [], on = new Set();
+  const visit = (v) => {
+    index.set(v, idx); low.set(v, idx++); stack.push(v); on.add(v);
+    for (const w of (gEdges.get(v) || new Map()).keys()) {
+      if (!index.has(w)) { visit(w); low.set(v, Math.min(low.get(v), low.get(w))); }
+      else if (on.has(w)) low.set(v, Math.min(low.get(v), index.get(w)));
+    }
+    if (low.get(v) !== index.get(v)) return;
+    const comp = []; let w; do { w = stack.pop(); on.delete(w); comp.push(w); } while (w !== v);
+    if (comp.length > 1) cycles.push(comp.sort());
+  };
+  for (const v of [...gEdges.keys()].sort()) if (!index.has(v)) visit(v);
+}
+
 // 7. The page, and an index of file -> group for tools that map changes onto the map.
 const data = {
   name: model.name, theme: model.theme, generated: new Date().toISOString().slice(0, 10),
@@ -1248,6 +1293,7 @@ const data = {
   // the published atlas links to each flow's artifact; the local page to the flow's local page, which works offline
   flows: flows.map((f) => ({ id: f.id, title: f.title, built: f.built, stale: f.stale.length,
     url: args.includes("--share") ? f.artifact : f.built ? path.relative(path.dirname(out), path.join(repo, ".atlas", "flows", f.id, "index.html")).split(path.sep).join("/") : f.artifact })),
+  rules, violations,
   nodes: [...nodes.values()],
   edges: [...fileEdges.values()].map((e) => ({ s: e.s, t: e.t, w: e.w, l: [...e.labels] })),
 };
@@ -1282,6 +1328,18 @@ if (history) {
   if (hot.length) console.log("hotspots (commits × lines):\n  " + hot.map((n) => `${n.path}  ${n.revs} commit${n.revs === 1 ? "" : "s"}, ${n.lines || 0} lines`).join("\n  "));
   if (coupling.length) console.log(`change together, no import (${coupling.length}):\n  ` + coupling.slice(0, 8).map((c) => `${pathOf(c.s)} <-> ${pathOf(c.t)}  ${c.n} commits, ${Math.round(c.d * 100)}%`).join("\n  "));
 }
+if (cycles.length) {
+  const nm = (id) => nodes.get(id).name, pathOf = (id) => id.slice(2);
+  console.log(`cycles between groups (${cycles.length}):\n  ` + cycles.map((c) => {
+    const inC = new Set(c), ex = c.flatMap((a) => [...(gEdges.get(a) || new Map())].filter(([b]) => inC.has(b)).map(([b, es]) => `${pathOf(es[0][0])} -> ${pathOf(es[0][1])}`));
+    return `${c.map(nm).join(" <-> ")}\n    ${ex.slice(0, 4).join("\n    ")}`;
+  }).join("\n  "));
+}
+if (rules.length) console.log(violations.length ? `rule violations (${violations.length}):\n  ` + violations.slice(0, 20).map((v) => {
+  const r = rules[v.r], name = (id) => (id.startsWith("f:") ? id.slice(2) : nodes.get(id).name);
+  return `${name(v.s)} -> ${name(v.t)}  (${r.to ? `${r.from} must not use ${r.to}` : `${r.from} may only use ${r.only.join(", ")}`}${r.why ? ": " + r.why : ""})`;
+}).join("\n  ") + (violations.length > 20 ? `\n  …and ${violations.length - 20} more` : "") : `rules: ${rules.length}, no violations`);
+if (args.includes("--check") && violations.length) process.exitCode = 1;
 console.log(source ? `source for Ask: ${source.full} files in full, ${source.outl} as outlines, ${source.kb} KB${redact.count ? `, ${redact.count} secret-looking values masked` : ""}` : "source for Ask: off");
 if (args.includes("--summary")) {
   // connections between groups (files rolled up), strongest first: the check that the grouping tells a true story

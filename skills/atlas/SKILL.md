@@ -52,7 +52,8 @@ Files in this skill's folder (the base directory shown when this skill loads):
    ```
    node <skill dir>/build.mjs <repo>/.atlas/model.json --summary
    ```
-   Repeat until **0 unplaced** and no warnings you can't explain. Read the `connections` list. It should
+   Repeat until **0 unplaced** and no warnings you can't explain. Read `cycles between groups`, if any: a file in
+   the wrong group often makes one. Read the `connections` list. It should
    tell the story you meant: frontend → server → database, jobs → outside services. If a group connects to
    everything, split it or make it quiet. If it connects to nothing, merge it.
 5. **Publish**, unless the model says `"publish": false` or the person asked for a local-only map (`/atlas local`,
@@ -144,9 +145,21 @@ Hand-placed positions live in the viewer's browser storage. Rebuilding never mov
              { "from": "ext-stripe", "to": "app/api/stripe/route.ts", "label": "webhook" }],
   "labels": [{ "from": "app/**", "to": "db/**", "label": "SQL" },              // first matching rule names the arrow
              { "from": "app/**", "to": "lib/**", "contains": "use server", "label": "actions" }],
-  "notes":  { "Services/UserService.java": "Google sign-in, new users, streaks." } // keys match the end of a path
+  "notes":  { "Services/UserService.java": "Google sign-in, new users, streaks." }, // keys match the end of a path
+  "rules":  [{ "from": "web", "to": "db", "why": "pages go through the server" },      // optional; box ids, any level
+             { "from": "srv-loans", "only": ["shared", "db"], "why": "loan logic stays small" }]
 }
 ```
+
+**Rules and cycles:** `"rules"` says which way code may depend. `from`/`to`: nothing under `from` may reach anything
+under `to`. `from`/`only`: code under `from` may reach only itself and the boxes listed (arrows to tables and outside
+services aren't checked). The build prints every arrow that breaks a rule, and `--check` makes it exit 1 when any does,
+for CI. The page draws those arrows red, labelled "breaks a rule". Add rules only for a boundary the person names, or
+one the repo's own docs or config state (a layering doc, lint import rules); never invent one. Separately, the build
+lists **cycles between groups** (groups whose files reach each other through imports) with the imports that close
+them, and the page draws arrows that go round a cycle in amber, among whatever boxes are open. Links the model draws
+by hand (webhooks, actors) and foreign keys never count as a cycle. A cycle between two groups often means a file sits
+in the wrong group: check before you finish the model.
 
 **Editor link:** the diff card's "Open in editor" button follows `"editorUrl"` (default VS Code; e.g.
 `"idea://open?file={path}&line={line}"` for JetBrains). The default puts the repo's absolute local path in the
