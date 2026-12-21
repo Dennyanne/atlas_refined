@@ -1073,7 +1073,7 @@ for (const x of externals) if (!usedExternal.has(x.id)) warnings.push(`outside s
 // and the diffs in a side file the page loads only when asked. Off with --no-history; --commits N, --since DATE.
 const argVal = (k) => { const i = args.indexOf(k); return i > -1 ? args[i + 1] : null; };
 const git = (a, input) => { const r = spawnSync("git", ["-C", repo, ...a], { input, maxBuffer: 1 << 30 }); return r.status === 0 ? r.stdout : null; };
-let history = null;
+let history = null, coupling = [];
 const diffs = {};
 if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   const n = +(argVal("--commits") || 100), since = argVal("--since");
@@ -1106,6 +1106,31 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
     commits.push(c);
   }
   commits.reverse(); // oldest first, left to right
+  // Hotspots and change coupling, from the commits above (not the agent turns). Walking newest first, a rename sends
+  // the old path's changes to the file's name today. On each file box: `revs`, the commits that changed it, and
+  // `churn`, the lines added and removed. Change coupling: files that are often committed together (at least
+  // --coupling-min times, default 3, and in at least half their commits on average) but have no import between them.
+  // Commits that touch more than 30 files on the map (formatting, renames, vendored code) say nothing about coupling.
+  const alias = new Map(), revs = new Map(), churn = new Map(), together = new Map();
+  for (let i = commits.length - 1; i >= 0; i--) {
+    const now = new Set();
+    for (const f of commits[i].files) {
+      const p = alias.get(f.p) || f.p;
+      if (f.from) alias.set(f.from, p);
+      if (!owner.has(p)) continue;
+      now.add(p); churn.set(p, (churn.get(p) || 0) + f.add + f.del);
+    }
+    for (const p of now) revs.set(p, (revs.get(p) || 0) + 1);
+    if (now.size < 2 || now.size > 30) continue;
+    const ps = [...now].sort();
+    for (let a = 0; a < ps.length; a++) for (let b = a + 1; b < ps.length; b++) { const k = ps[a] + "\n" + ps[b]; together.set(k, (together.get(k) || 0) + 1); }
+  }
+  for (const [p, r] of revs) Object.assign(nodes.get(fid(p)), { revs: r, churn: churn.get(p) || 0 });
+  const linked = new Set([...fileEdges.values()].flatMap((e) => [e.s + "\n" + e.t, e.t + "\n" + e.s]));
+  const minTogether = Math.max(2, +(argVal("--coupling-min") || 3));
+  coupling = [...together].map(([k, n]) => { const [a, b] = k.split("\n"); return { s: fid(a), t: fid(b), n, d: +(n / ((revs.get(a) + revs.get(b)) / 2)).toFixed(2) }; })
+    .filter((c) => c.n >= minTogether && c.d >= 0.5 && !linked.has(c.s + "\n" + c.t))
+    .sort((x, y) => y.n * y.d - x.n * x.d || (x.s + x.t < y.s + y.t ? -1 : 1)).slice(0, 60);
   // Claude turns, recorded by the plugin's hook: each is a pair of working-tree snapshots kept under refs/atlas/turns/.
   // The log lives inside .git (never committed), since it holds what the person asked.
   // Turned off ("turns": false in the model, or `git config atlas.turns false`): turns already recorded aren't shown.
@@ -1167,7 +1192,7 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   // "" (or false) hides the button. The absolute repo path goes in the page only when the template uses it.
   // --share builds the copy that gets published: no editor link, so no local path in it.
   const editorUrl = args.includes("--share") || model.editorUrl === false ? "" : typeof model.editorUrl === "string" ? model.editorUrl : "vscode://file/{path}:{line}";
-  history = { editorUrl, ...(editorUrl.includes("{path}") ? { repoPath: repo } : {}), diffs: Object.keys(diffs).length ? "diffs.json" : null, commits, turns };
+  history = { editorUrl, ...(editorUrl.includes("{path}") ? { repoPath: repo } : {}), diffs: Object.keys(diffs).length ? "diffs.json" : null, commits, turns, coupling };
 }
 
 // 6c. Source for "Ask Claude": a side file the page loads on the first question, then sends only the code under the
@@ -1217,6 +1242,51 @@ flows.forEach((f, i) => {
 });
 for (const f of flows) if (f.stale.length) warnings.push(`flow "${f.id}" is out of date: ${f.stale.length} function${f.stale.length > 1 ? "s" : ""} changed (run /flow ${f.id})`);
 
+// 6e. Rules and cycles. "rules" in the model says which way code may depend, by box id (any level):
+//   { "from": "web", "to": "db", "why": "the UI goes through the API" }     web must not reach db
+//   { "from": "domain", "only": ["shared"], "why": "the core stays pure" }  domain may reach only itself and shared
+// An "only" rule checks arrows to code, not to tables or outside services. Every arrow that breaks a rule is a
+// violation; --check makes the build exit 1 when there are any. Cycles between groups (strongly connected groups,
+// file arrows rolled up) are listed too; the page finds cycles among whatever boxes are open.
+const under = (id, box) => { for (let n = nodes.get(id); n; n = nodes.get(n.parent)) if (n.id === box) return true; return false; };
+const rules = [];
+for (const [i, r] of (Array.isArray(model.rules) ? model.rules : []).entries()) {
+  const ids = [r.from, ...(r.only ? [].concat(r.only) : [r.to])];
+  const bad = ids.filter((x) => typeof x !== "string" || !nodes.has(x));
+  if (!r.from || (!r.to && !r.only)) { warnings.push(`rule ${i + 1} needs "from" and "to" or "only"`); continue; }
+  if (bad.length) { warnings.push(`rule ${i + 1} names unknown box${bad.length > 1 ? "es" : ""} ${bad.map((x) => `"${x}"`).join(", ")}`); continue; }
+  rules.push({ from: r.from, ...(r.only ? { only: [].concat(r.only) } : { to: r.to }), why: r.why || "" });
+}
+const violations = [];
+for (const e of fileEdges.values()) rules.forEach((r, i) => {
+  if (!under(e.s, r.from)) return;
+  const breaks = r.to ? under(e.t, r.to) && !under(e.t, r.from)
+    : nodes.get(e.t).kind === "file" && !under(e.t, r.from) && !r.only.some((b) => under(e.t, b));
+  if (breaks) violations.push({ s: e.s, t: e.t, r: i });
+});
+const groupOf = (id) => nodes.get(id).parent;
+const gEdges = new Map();
+for (const e of fileEdges.values()) {
+  if (!e.s.startsWith("f:") || !e.t.startsWith("f:")) continue;
+  const a = groupOf(e.s), b = groupOf(e.t); if (a === b) continue;
+  (gEdges.get(a) || gEdges.set(a, new Map()).get(a)).set(b, (gEdges.get(a)?.get(b) || []).concat([[e.s, e.t]]));
+}
+const cycles = []; // Tarjan's strongly connected components over groups
+{
+  let idx = 0; const index = new Map(), low = new Map(), stack = [], on = new Set();
+  const visit = (v) => {
+    index.set(v, idx); low.set(v, idx++); stack.push(v); on.add(v);
+    for (const w of (gEdges.get(v) || new Map()).keys()) {
+      if (!index.has(w)) { visit(w); low.set(v, Math.min(low.get(v), low.get(w))); }
+      else if (on.has(w)) low.set(v, Math.min(low.get(v), index.get(w)));
+    }
+    if (low.get(v) !== index.get(v)) return;
+    const comp = []; let w; do { w = stack.pop(); on.delete(w); comp.push(w); } while (w !== v);
+    if (comp.length > 1) cycles.push(comp.sort());
+  };
+  for (const v of [...gEdges.keys()].sort()) if (!index.has(v)) visit(v);
+}
+
 // 7. The page, and an index of file -> group for tools that map changes onto the map.
 const data = {
   name: model.name, theme: model.theme, generated: new Date().toISOString().slice(0, 10),
@@ -1224,6 +1294,7 @@ const data = {
   // the published atlas links to each flow's artifact; the local page to the flow's local page, which works offline
   flows: flows.map((f) => ({ id: f.id, title: f.title, built: f.built, stale: f.stale.length,
     url: args.includes("--share") ? f.artifact : f.built ? path.relative(path.dirname(out), path.join(repo, ".atlas", "flows", f.id, "index.html")).split(path.sep).join("/") : f.artifact })),
+  rules, violations,
   nodes: [...nodes.values()],
   edges: [...fileEdges.values()].map((e) => ({ s: e.s, t: e.t, w: e.w, l: [...e.labels] })),
 };
@@ -1252,6 +1323,24 @@ if (unowned.length) console.log("unplaced:\n  " + unowned.join("\n  "));
 if (bare.length) console.log(`no summary (add to "notes"): ${bare.length}\n  ` + bare.join("\n  "));
 if (warnings.length) console.log("warnings:\n  " + warnings.join("\n  "));
 if (history) { const ch = history.commits; console.log(`history: ${ch.length} commits${ch.length ? ` (${ch[0].d.slice(0, 10)} → ${ch[ch.length - 1].d.slice(0, 10)})` : ""}, ${ch.reduce((a, c) => a + c.files.length, 0)} file changes on the map, ${ch.reduce((a, c) => a + c.edges.add.length + c.edges.del.length, 0)} arrow changes, ${history.turns.length} agent turns, diffs ${history.diffs ? Math.round(fs.statSync(path.join(path.dirname(out), "diffs.json")).size / 1024) + " KB" : "off"}`); }
+if (history) {
+  // the busiest code by commits × size, and files that change together with no import between them
+  const pathOf = (id) => id.slice(2), hot = [...nodes.values()].filter((n) => n.revs).sort((a, b) => b.revs * Math.max(1, b.lines || 0) - a.revs * Math.max(1, a.lines || 0)).slice(0, 5);
+  if (hot.length) console.log("hotspots (commits × lines):\n  " + hot.map((n) => `${n.path}  ${n.revs} commit${n.revs === 1 ? "" : "s"}, ${n.lines || 0} lines`).join("\n  "));
+  if (coupling.length) console.log(`change together, no import (${coupling.length}):\n  ` + coupling.slice(0, 8).map((c) => `${pathOf(c.s)} <-> ${pathOf(c.t)}  ${c.n} commits, ${Math.round(c.d * 100)}%`).join("\n  "));
+}
+if (cycles.length) {
+  const nm = (id) => nodes.get(id).name, pathOf = (id) => id.slice(2);
+  console.log(`cycles between groups (${cycles.length}):\n  ` + cycles.map((c) => {
+    const inC = new Set(c), ex = c.flatMap((a) => [...(gEdges.get(a) || new Map())].filter(([b]) => inC.has(b)).map(([b, es]) => `${pathOf(es[0][0])} -> ${pathOf(es[0][1])}`));
+    return `${c.map(nm).join(" <-> ")}\n    ${ex.slice(0, 4).join("\n    ")}`;
+  }).join("\n  "));
+}
+if (rules.length) console.log(violations.length ? `rule violations (${violations.length}):\n  ` + violations.slice(0, 20).map((v) => {
+  const r = rules[v.r], name = (id) => (id.startsWith("f:") ? id.slice(2) : nodes.get(id).name);
+  return `${name(v.s)} -> ${name(v.t)}  (${r.to ? `${r.from} must not use ${r.to}` : `${r.from} may only use ${r.only.join(", ")}`}${r.why ? ": " + r.why : ""})`;
+}).join("\n  ") + (violations.length > 20 ? `\n  …and ${violations.length - 20} more` : "") : `rules: ${rules.length}, no violations`);
+if (args.includes("--check") && violations.length) process.exitCode = 1;
 console.log(source ? `source for Ask: ${source.full} files in full, ${source.outl} as outlines, ${source.kb} KB${redact.count ? `, ${redact.count} secret-looking values masked` : ""}` : "source for Ask: off");
 if (args.includes("--summary")) {
   // connections between groups (files rolled up), strongest first: the check that the grouping tells a true story

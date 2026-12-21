@@ -105,6 +105,18 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-se
 .k-table .d{bottom:auto;top:9px;background:var(--mint)}
 .e.nw{stroke:var(--acc);stroke-opacity:.95}
 .e.gone{stroke-dasharray:5 5;stroke-opacity:.55}
+/* Hotspots: redder = changed in more commits × bigger; dotted red = changed together with no import between */
+.heat:not(.hist) .n.hs:not(.open){background:color-mix(in srgb,var(--rm) calc(var(--hot,0) * 60%),var(--card))!important}
+/* Rules and cycles: red = an arrow a rule in the model forbids; amber = arrows that go round in a cycle */
+.e.bad{stroke:var(--rm);stroke-opacity:.95}
+.e.cyc{stroke:#d98a00;stroke-opacity:.9}
+.lb.bad rect{stroke:var(--rm)}
+#legend{position:fixed;left:16px;top:14px;z-index:5;display:none;gap:14px;font-size:12px;color:var(--mute);background:var(--card);border:1px solid color-mix(in srgb,var(--line) 25%,transparent);border-radius:8px;padding:6px 10px}
+#legend.on{display:flex}
+#legend i{display:inline-block;width:18px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:6px}
+.e.cpl{stroke:var(--rm);stroke-opacity:.75;stroke-dasharray:1 6}
+.dim .e.cpl:not(.hot){stroke-opacity:.12}
+#ui button.on{border-color:var(--ink);background:color-mix(in srgb,var(--rm) 18%,var(--card))}
 #tl{position:fixed;left:16px;bottom:14px;right:var(--ui-w,330px);z-index:5;display:flex;align-items:flex-end;gap:10px}
 #lanes{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
 .lane{display:flex;align-items:flex-end;gap:8px;min-width:0}
@@ -182,13 +194,14 @@ svg#edges.hide{opacity:0}
 <div id="load">Laying out…</div>
 <div id="stage"><div id="world"><svg id="edges"></svg></div></div>
 <div id="tip"></div>
+<div id="legend" aria-live="polite"></div>
 <div id="hint">Double-click a box to open it. Drag to move. Scroll or +/− to zoom. Right-click to ask. Pick a commit below to see what changed.</div>
 <div id="menu" role="menu"></div>
 <div id="ask" role="dialog" aria-label="Ask about this box"><header><b id="askT"></b><button id="askX" type="button" aria-label="Close">×</button></header><div class="log" id="askLog"></div><form id="askF"><input id="askI" autocomplete="off" placeholder="Ask about this…"><button type="submit">Ask</button></form></div>
 <div id="cap"><b id="capT"></b><span id="capM"></span><button id="openChg" type="button">Open changes</button></div>
 <div id="tl"><div id="lanes"><div class="lane" id="laneT"><span class="lbl">Claude</span><div id="tticks" class="ticks t" role="toolbar" aria-label="Claude turns"></div></div><div class="lane" id="laneC"><span class="lbl">Commits</span><div id="ticks" class="ticks" role="toolbar" aria-label="Commits"></div></div></div><button id="now" type="button" class="on" title="Back to the current code (Esc)">Now</button></div>
 <div id="diff" role="dialog" aria-label="Diff"><header><b id="diffT"></b><a id="diffEd" href="#" rel="noopener">Open in editor</a><button id="diffCp" type="button">Copy git command</button><button id="diffAsk" type="button">Ask</button><button class="x" id="diffX" type="button" aria-label="Close">×</button></header><pre id="diffB"></pre></div>
-<div id="ui"><button id="zout" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button><button id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button><select id="theme" aria-label="Colour theme" title="Colour theme (T)"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option><option value="pastel">Pastel</option><option value="blueprint">Blueprint</option><option value="neon">Neon</option></select><button id="fit" type="button" title="Fit (0)">Fit</button><button id="tidy" type="button">Tidy</button><button id="reset" type="button">Close all</button></div>
+<div id="ui"><button id="zout" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button><button id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button><select id="theme" aria-label="Colour theme" title="Colour theme (T)"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option><option value="pastel">Pastel</option><option value="blueprint">Blueprint</option><option value="neon">Neon</option></select><button id="heat" type="button" title="Hotspots (H)" aria-pressed="false">Hotspots</button><button id="fit" type="button" title="Fit (0)">Fit</button><button id="tidy" type="button">Tidy</button><button id="reset" type="button">Close all</button></div>
 <script>const DATA=/*__DATA__*/null</script>
 <script src="https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js"></script>
 <script>
@@ -332,8 +345,32 @@ function flowBadge(n) {
   return one ? `<a class="fl${old ? " old" : ""}" href="${esc(fs_[0].url)}" target="_blank" rel="noopener" title="Open: ${title}">${label} ↗</a>`
     : `<i class="fl${old ? " old" : ""}" title="${title}">${label}</i>`;
 }
+// Hotspots (H): from the history, each box's commits × lines (summed up the tree), and pairs of files that change
+// together with no import between them, drawn between whatever boxes show them, only where no arrow already does.
+const CPL = DATA.history?.coupling || [], HEAT = new Map();
+// Rules from the model, and the arrows that break them (found by the build); cycOf: box -> the cycle it's in, on screen.
+const RULES = D.rules || [], BAD = new Map(); let cycOf = new Map();
+for (const v of D.violations || []) (BAD.get(v.s + ">" + v.t) || BAD.set(v.s + ">" + v.t, []).get(v.s + ">" + v.t)).push(v.r);
+const ruleText = (r) => `${N.get(r.from)?.name || r.from} ${r.to ? `must not use ${N.get(r.to)?.name || r.to}` : `may only use ${r.only.map((x) => N.get(x)?.name || x).join(", ")}`}${r.why ? `: ${r.why}` : ""}`;
+for (const n of D.nodes) if (n.revs) for (const id of chains.get(n.id)) HEAT.set(id, (HEAT.get(id) || 0) + n.revs * Math.max(1, n.lines || 0));
+let heat = false;
+const legend = document.getElementById("legend");
+function couplingNow() {
+  if (!heat || chg || !CPL.length) return [];
+  const arrows = new Set(visibleEdges().map((e) => e.a + "|" + e.b)), m = new Map();
+  for (const c of CPL) {
+    if (!N.has(c.s) || !N.has(c.t)) continue;
+    const a = rep(c.s), b = rep(c.t);
+    if (a === b || !pos.has(a) || !pos.has(b) || chains.get(b).includes(a) || chains.get(a).includes(b)) continue;
+    const k = a < b ? a + "|" + b : b + "|" + a;
+    if (arrows.has(k)) continue;
+    const v = m.get(k) || m.set(k, { a: a < b ? a : b, b: a < b ? b : a, n: 0 }).get(k); v.n += c.n;
+  }
+  return [...m.values()];
+}
 function renderNodes() {
   const live = new Set();
+  const hotOn = heat && !chg, hotMax = hotOn ? Math.max(1, ...[...pos.keys()].filter((id) => id !== D.root && !isOpen(id)).map((id) => HEAT.get(id) || 0)) : 1;
   for (const [id, r] of pos) {
     if (id === D.root) continue;
     live.add(id);
@@ -346,9 +383,10 @@ function renderNodes() {
       if (par && n.parent !== D.root) Object.assign(el.style, { left: par.x + 20 + "px", top: par.y + 50 + "px", width: r.w + "px", height: r.h + "px" });
     }
     const cg = chg?.get(id);
-  const fl = flowsOf(n).map((f) => `Flow: ${esc(f.title)}${f.stale ? " (out of date)" : ""}`).join("<br>");
     el.style.setProperty("--heat", cg ? Math.min(1, Math.log10(1 + cg.add + cg.del) / Math.log10(1 + chgMax)).toFixed(2) : 0);
-    el.className = `n k-${n.kind}${cg ? " chg" : ""}${cg?.added ? " added" : ""}${isOpen(id) ? " open" : ""}${canOpen(id) && !isOpen(id) ? " can" : ""}${fresh ? " new" : ""}${sel === id ? " sel" : ""}`;
+    const hs = hotOn && HEAT.get(id) ? Math.sqrt(HEAT.get(id) / hotMax) : 0;
+    el.style.setProperty("--hot", hs.toFixed(2));
+    el.className = `n k-${n.kind}${cg ? " chg" : ""}${cg?.added ? " added" : ""}${isOpen(id) ? " open" : ""}${canOpen(id) && !isOpen(id) ? " can" : ""}${fresh ? " new" : ""}${sel === id ? " sel" : ""}${hs ? " hs" : ""}`;
     el.style.zIndex = chains.get(id).length;
     if (fresh) el.style.setProperty("--band", `var(--b${bandOf.get(id)})`);
     el.innerHTML = nodeHTML(n);
@@ -363,10 +401,27 @@ function visibleEdges() {
     const s = rep(e.s), t = rep(e.t);
     if (s === t || !pos.has(s) || !pos.has(t) || chains.get(t).includes(s) || chains.get(s).includes(t)) continue;
     const fwd = s < t, k = fwd ? s + "|" + t : t + "|" + s;
-    const v = m.get(k) || { a: fwd ? s : t, b: fwd ? t : s, ab: 0, ba: 0, w: 0, l: new Set() };
+    const v = m.get(k) || { a: fwd ? s : t, b: fwd ? t : s, ab: 0, ba: 0, abc: 0, bac: 0, w: 0, l: new Set(), bad: false, cyc: false };
     fwd ? v.ab++ : v.ba++; v.w += e.w; e.l.forEach((x) => v.l.add(x)); m.set(k, v);
+    // only code importing code makes a cycle: not foreign keys, webhooks or other links the model draws by hand
+    if (N.get(e.s).kind === "file" && N.get(e.t).kind === "file") fwd ? v.abc++ : v.bac++;
+    if (BAD.has(e.s + ">" + e.t)) v.bad = true;
   }
-  return [...m.values()];
+  const list = [...m.values()];
+  // cycles among the boxes on screen: Tarjan's strongly connected components over the arrows as drawn
+  const out = new Map(), idx = new Map(), low = new Map(), stack = [], on = new Set(); let i = 0;
+  for (const v of list) { if (v.abc) (out.get(v.a) || out.set(v.a, []).get(v.a)).push(v.b); if (v.bac) (out.get(v.b) || out.set(v.b, []).get(v.b)).push(v.a); }
+  cycOf = new Map();
+  const visit = (x) => {
+    idx.set(x, i); low.set(x, i++); stack.push(x); on.add(x);
+    for (const y of out.get(x) || []) { if (!idx.has(y)) { visit(y); low.set(x, Math.min(low.get(x), low.get(y))); } else if (on.has(y)) low.set(x, Math.min(low.get(x), idx.get(y))); }
+    if (low.get(x) !== idx.get(x)) return;
+    const comp = []; let y; do { y = stack.pop(); on.delete(y); comp.push(y); } while (y !== x);
+    if (comp.length > 1) for (const z of comp) cycOf.set(z, comp);
+  };
+  for (const x of out.keys()) if (!idx.has(x)) visit(x);
+  for (const v of list) v.cyc = !!cycOf.get(v.a) && cycOf.get(v.a) === cycOf.get(v.b) && (v.abc > 0 || v.bac > 0);
+  return list;
 }
 function side(r, other) {
   const cx = r.x + r.w / 2, cy = r.y + r.h / 2, ox = other.x + other.w / 2, oy = other.y + other.h / 2;
@@ -395,7 +450,7 @@ function bundles() {
     const ca = A[i], cb = B[i], fwd = ca < cb, k = fwd ? ca + "|" + cb : cb + "|" + ca;
     const t = trunks.get(k) || trunks.set(k, { box: A[i - 1], a: fwd ? ca : cb, b: fwd ? cb : ca, ab: 0, ba: 0, w: 0, l: new Set(), ends: new Set() }).get(k);
     if (fwd) { t.ab += e.ab; t.ba += e.ba; } else { t.ab += e.ba; t.ba += e.ab; }
-    t.w += e.w; e.l.forEach((x) => t.l.add(x)); t.ends.add(e.a); t.ends.add(e.b);
+    t.w += e.w; e.l.forEach((x) => t.l.add(x)); t.ends.add(e.a); t.ends.add(e.b); t.bad ||= e.bad; t.cyc ||= e.cyc;
     for (const [n, box, other] of [[e.a, ca, cb], [e.b, cb, ca]]) if (n !== box) {
       const bk = n + "|" + box + "|" + other;
       const br = branches.get(bk) || branches.set(bk, { n, box, other, w: 0, trunk: k }).get(bk);
@@ -418,7 +473,7 @@ function renderEdges() {
   const maxW = new Map();
   for (const t of trunks.values()) maxW.set(t.box, Math.max(maxW.get(t.box) || 0, t.w));
   const isQuiet = (id) => chains.get(id).some((x) => N.get(x).quiet);
-  const shown = (k) => { const t = trunks.get(k); return hotTrunk(t) || (!isQuiet(t.a) && !isQuiet(t.b) && !(t.box !== D.root && t.w < maxW.get(t.box) * 0.15)); };
+  const shown = (k) => { const t = trunks.get(k); return t.bad || hotTrunk(t) || (!isQuiet(t.a) && !isQuiet(t.b) && !(t.box !== D.root && t.w < maxW.get(t.box) * 0.15)); };
   for (const [k, t] of trunks) if (!shown(k)) trunks.delete(k);
   for (const br of branches.values()) {
     if (!trunks.has(br.trunk)) continue;
@@ -434,12 +489,12 @@ function renderEdges() {
     const c = curve(x1, y1, dx1, dy1, x2, y2, dx2, dy2);
     const isHot = hotTrunk(t);
     const ms = t.ba ? ' marker-start="url(#ah)"' : "", me = t.ab ? ' marker-end="url(#ah)"' : "";
-    paths += `<path class="e${isHot ? " hot" : ""}${t.w <= 2 ? " weak" : ""}" stroke-width="${sw(t.w)}" d="${c.d}"${ms}${me}/>`;
+    paths += `<path class="e${isHot ? " hot" : ""}${t.bad ? " bad" : t.cyc ? " cyc" : ""}${t.w <= 2 && !t.bad && !t.cyc ? " weak" : ""}" stroke-width="${sw(t.w)}" d="${c.d}"${ms}${me}/>`;
     for (const [box, x, y] of [[t.a, x1, y1], [t.b, x2, y2]]) if (isOpen(box)) dots += `<circle class="gw${isHot ? " hot" : ""}" cx="${x}" cy="${y}" r="4.5"/>`;
-    const lab = [...t.l].slice(0, 2).join(" · ");
-    if (lab && ((zone(t.a) !== zone(t.b) && t.w > 2) || isHot)) {
+    const lab = t.bad ? "breaks a rule" : [...t.l].slice(0, 2).join(" · ");
+    if (lab && (t.bad || (zone(t.a) !== zone(t.b) && t.w > 2) || isHot)) {
       const lw = lab.length * 6.6 + 14;
-      labels += `<g class="lb${isHot ? " hot" : ""}"><rect x="${c.mx - lw / 2}" y="${c.my - 11}" width="${lw}" height="22" rx="11"/><text x="${c.mx}" y="${c.my + 4}" text-anchor="middle">${esc(lab)}</text></g>`;
+      labels += `<g class="lb${isHot ? " hot" : ""}${t.bad ? " bad" : ""}"><rect x="${c.mx - lw / 2}" y="${c.my - 11}" width="${lw}" height="22" rx="11"/><text x="${c.mx}" y="${c.my + 4}" text-anchor="middle">${esc(lab)}</text></g>`;
     }
   }
   if (chg) for (const [list, cls] of [[span.add, "nw"], [span.del, "gone"]]) {
@@ -452,6 +507,15 @@ function renderEdges() {
       const A = pos.get(a), B = pos.get(b), [x1, y1, dx1, dy1] = side(A, B), [x2, y2, dx2, dy2] = side(B, A);
       paths += `<path class="e ${cls}" stroke-width="2.2" d="${curve(x1, y1, dx1, dy1, x2, y2, dx2, dy2).d}"${cls === "nw" ? ' marker-end="url(#an)"' : ""}/>`;
     }
+  }
+  const nBad = [...trunks.values()].filter((t) => t.bad).length, nCyc = [...trunks.values()].filter((t) => t.cyc && !t.bad).length;
+  legend.innerHTML = [nBad && `<span><i style="color:var(--rm)"></i>Breaks a rule${RULES.length ? ` (${(D.violations || []).length} arrow${(D.violations || []).length === 1 ? "" : "s"} in all)` : ""}</span>`,
+    nCyc && `<span><i style="color:#d98a00"></i>Goes round in a cycle</span>`].filter(Boolean).join("");
+  legend.classList.toggle("on", !!(nBad || nCyc));
+  for (const v of couplingNow()) {
+    const A = pos.get(v.a), B = pos.get(v.b), [x1, y1, dx1, dy1] = side(A, B), [x2, y2, dx2, dy2] = side(B, A);
+    const isHot = hot && (v.a === sel || v.b === sel);
+    paths += `<path class="e cpl${isHot ? " hot" : ""}" stroke-width="${Math.min(3.5, 1.4 + Math.log2(v.n) * 0.5).toFixed(2)}" d="${curve(x1, y1, dx1, dy1, x2, y2, dx2, dy2).d}"/>`;
   }
   svg.innerHTML = `<defs><marker id="an" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--acc)"/></marker><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--ink)" fill-opacity=".75"/></marker></defs>${paths}${dots}${labels}`;
 }
@@ -581,15 +645,39 @@ function showTip(id) {
   if (n.tables) meta = `${n.tables} tables`;
   const where = n.kind === "file" || n.kind === "table" ? `<code>${esc(n.path)}</code>` : n.paths ? `<code>${n.paths.map(esc).join("<br>")}</code>` : "";
   const how = canOpen(id) ? (isOpen(id) ? "Double-click to close" : "Double-click to open") : "";
+  const fl = flowsOf(n).map((f) => `Flow: ${esc(f.title)}${f.stale ? " (out of date)" : ""}`).join("<br>");
   const cg = chg?.get(id);
   const cgHTML = cg ? `<div class="m">${[...cg.files.values()].slice(0, 8).map((f) => `${f.st === "A" ? "new " : f.st === "D" ? "deleted " : ""}${esc(f.p.split("/").pop())} +${f.add} −${f.del}`).join("<br>")}${cg.files.size > 8 ? `<br>…and ${cg.files.size - 8} more` : ""}</div>` : "";
   tip.innerHTML = cgHTML ? `<b>${esc(n.name)}</b><div class="m">+${cg.add} −${cg.del} in ${cg.files.size} file${cg.files.size === 1 ? "" : "s"}${n.kind === "file" ? " · Double-click for the diff" : ""}</div>${cgHTML}` : `<b>${esc(n.name)}</b>${n.summary ? `<p>${esc(n.summary)}</p>` : ""}${where || meta || how ? `<div class="m">${[meta, how].filter(Boolean).map(esc).join(" · ")}</div>${where}` : ""}${fl ? `<div class="m">${fl}</div>` : ""}`;
+  const inside = (x) => chains.get(x).includes(id), broken = (D.violations || []).filter((v) => N.has(v.s) && N.has(v.t) && inside(v.s) !== inside(v.t));
+  if (broken.length) {
+    const nm = (x) => esc(N.get(x).kind === "file" ? N.get(x).path : N.get(x).name);
+    tip.innerHTML += `<div class="m" style="color:var(--rm)">Breaks a rule:<br>${broken.slice(0, 3).map((v) => `${nm(v.s)} → ${nm(v.t)} (${esc(ruleText(RULES[v.r]))})`).join("<br>")}${broken.length > 3 ? `<br>…and ${broken.length - 3} more` : ""}</div>`;
+  }
+  const cyc = cycOf.get(id);
+  if (cyc) tip.innerHTML += `<div class="m" style="color:#d98a00">In a cycle with ${cyc.filter((x) => x !== id).map((x) => esc(N.get(x).name)).join(", ")}: each reaches the other through the arrows</div>`;
+  if (heat && !cg && HEAT.get(id)) {
+    const under = (x) => chains.get(x).includes(id), revs = n.revs || D.nodes.filter((x) => x.revs && under(x.id)).reduce((a, x) => a + x.revs, 0);
+    const with_ = CPL.filter((c) => N.has(c.s) && N.has(c.t) && under(c.s) !== under(c.t)).slice(0, 3)
+      .map((c) => { const o = N.get(under(c.s) ? c.t : c.s); return `${esc(o.name)} (${c.n} commits together)`; });
+    tip.innerHTML += `<div class="m">Hotspot: ${n.kind === "file" ? `changed in ${revs} commit${revs === 1 ? "" : "s"}, +/− ${kilo(n.churn || 0)} lines` : `${revs} file changes`}${with_.length ? `<br>Changes with, no import: ${with_.join(", ")}` : ""}</div>`;
+  }
   tip.classList.add("on");
 }
 stage.addEventListener("pointerleave", () => { tipFor = null; tip.classList.remove("on"); });
 
 const fitAll = () => { const r = pos.get(D.root); cam = fitTo(r, 30, 1.2); applyCam(true); };
 document.getElementById("fit").onclick = fitAll;
+const heatBtn = document.getElementById("heat"), hintEl = document.getElementById("hint"), hintText = hintEl.textContent;
+if (!HEAT.size) heatBtn.style.display = "none";
+function setHeat(on) {
+  heat = on && HEAT.size > 0;
+  document.body.classList.toggle("heat", heat); heatBtn.classList.toggle("on", heat); heatBtn.setAttribute("aria-pressed", heat);
+  hintEl.textContent = heat ? "Hotspots: the redder a box, the more commits changed it and the bigger it is. Dotted red lines join code that changes together with no import between." : hintText;
+  if (heat) hintEl.style.opacity = 1;
+  renderNodes(); renderEdges();
+}
+heatBtn.onclick = () => { setHeat(!heat); heatBtn.blur(); };
 document.getElementById("reset").onclick = () => { open = new Set([D.root, ...D.open]); sel = null; refresh(); setTimeout(fitAll, 30); };
 document.getElementById("tidy").onclick = () => { placed = {}; save(); pos = place(); renderNodes(); renderEdges(); };
 // Keep the timeline clear of the buttons on the right, whatever their width.
@@ -604,6 +692,7 @@ addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") { sel = null; paintSelection(); }
   if ((ev.key === "t" || ev.key === "T") && !ev.metaKey && !ev.ctrlKey && !ev.altKey) setTheme(THEMES[(THEMES.indexOf(themeSel.value) + 1) % THEMES.length]);
   if ((ev.key === "f" || ev.key === "0") && !ev.metaKey && !ev.ctrlKey) fitAll();
+  if ((ev.key === "h" || ev.key === "H") && !ev.metaKey && !ev.ctrlKey && !ev.altKey) setHeat(!heat);
   if ((ev.key === "+" || ev.key === "=") && !ev.metaKey && !ev.ctrlKey) zoomMid(1.25);
   if ((ev.key === "-" || ev.key === "_") && !ev.metaKey && !ev.ctrlKey) zoomMid(0.8);
 });
