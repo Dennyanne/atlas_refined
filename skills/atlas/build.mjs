@@ -1399,6 +1399,12 @@ if (history?.branch) {
     + (b.edges.del.length ? `\n  arrows gone: ${b.edges.del.length}` : "")
     + (newBad.length ? `\n  breaks a rule (${newBad.length}): ` + newBad.slice(0, 10).map((v) => `${v.s.slice(2)} -> ${v.t.replace(/^\w:/, "")}`).join(", ") : ""));
 }
+{ // most used: the files the most other files import, the ones a change reaches furthest from
+  const fin = new Map();
+  for (const e of fileEdges.values()) if (e.s !== e.t && e.s.startsWith("f:") && e.t.startsWith("f:")) (fin.get(e.t) || fin.set(e.t, new Set()).get(e.t)).add(e.s);
+  const top = [...fin].filter(([, v]) => v.size >= 3).sort((a, b) => b[1].size - a[1].size || (a[0] < b[0] ? -1 : 1)).slice(0, 5);
+  if (top.length) console.log("most used (files that import it):\n  " + top.map(([t, v]) => `${t.slice(2)}  ${v.size}`).join("\n  "));
+}
 if (orphans.length) console.log(`not imported by anything (${orphans.length}; if one is an entry point, add a glob to "entries"):\n  ` + orphans.slice(0, 20).join("\n  ") + (orphans.length > 20 ? `\n  …and ${orphans.length - 20} more` : ""));
 if (args.includes("--check") && violations.length) process.exitCode = 1;
 // --mermaid FILE: the map down to groups as a Mermaid flowchart, for a README or docs kept up to date in CI.

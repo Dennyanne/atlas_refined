@@ -40,6 +40,11 @@ Every box whose code uses it lights up: orange where it uses it directly, pale o
 other code, and the rest fades. The bar on top counts the files, and *Open them* opens just enough boxes to show them.
 It follows the arrows backwards, so it knows what the map knows: imports, the links in the model and foreign keys.
 
+**Read the numbers.** *Metrics* (`M`) shades boxes by a number and writes it in the corner: *Size* (lines of code),
+*Used by* (files and boxes outside it that use it), *Uses* (what outside it it uses) and *Instability*
+(uses ÷ (used by + uses): near 0, much rests on it; near 1, it rests on much). Each counts at whatever level is open,
+so a group's number is the group's. The tooltip gives all four. The build lists the files the most other files import.
+
 **Find code nothing uses.** The build lists code files that nothing on the map imports or links to, and *Hotspots*
 gives them a dashed border. Entry points are left out: tests, config, scripts, framework pages and routes,
 `main`/`cli`/`server` files, executables, and files a `package.json`, workflow or HTML page names. It checks JS/TS,

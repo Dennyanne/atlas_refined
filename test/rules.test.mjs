@@ -94,3 +94,11 @@ test("groups that reach each other through imports are listed as a cycle", (t) =
   assert.match(r.stdout, /cycles between groups \(1\):\n {2}API <-> Core\n {4}api\/get\.js -> core\/rule\.js\n {4}core\/rule\.js -> api\/get\.js/);
   assert.deepEqual(pageData(repo).violations, []);
 });
+
+test("the build lists the files most others import", (t) => {
+  const repo = makeRepo(t);
+  for (const f of ["ui/a.js", "ui/b.js", "ui/c.js"]) fs.writeFileSync(path.join(repo, f), 'import { pad } from "../util/pad.js";\nexport const x = pad;\n');
+  const r = run(repo);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /most used \(files that import it\):\n  util\/pad\.js  4/);
+});

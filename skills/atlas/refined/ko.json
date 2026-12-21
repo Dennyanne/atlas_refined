@@ -360,6 +360,30 @@
   [
    "`This branch since ${esc(c.br.base)} (from ${esc(c.sh)})`",
    "`${esc(c.br.base)}에서 갈라진 뒤 이 브랜치 (${esc(c.sh)}부터)`"
+  ],
+  [
+   "<select id=\"metric\" aria-label=\"Metric\" title=\"Colour boxes by a number (M)\"><option value=\"\">Metrics</option><option value=\"lines\">Size</option><option value=\"fin\">Used by</option><option value=\"fout\">Uses</option><option value=\"inst\">Instability</option></select>",
+   "<select id=\"metric\" aria-label=\"지표\" title=\"숫자로 상자 칠하기 (M)\"><option value=\"\">지표</option><option value=\"lines\">크기</option><option value=\"fin\">쓰이는 곳</option><option value=\"fout\">쓰는 것</option><option value=\"inst\">불안정도</option></select>"
+  ],
+  [
+   "\"Size: the bluer a box, the more lines of code in it.\"",
+   "\"크기: 코드 줄이 많을수록 상자가 파래요.\""
+  ],
+  [
+   "\"Used by: how many files and boxes outside a box use it. High means a change there reaches far.\"",
+   "\"쓰이는 곳: 상자 밖에서 이 상자를 쓰는 파일과 상자 수예요. 높으면 여기를 바꿀 때 영향이 멀리 가요.\""
+  ],
+  [
+   "\"Uses: how many things outside a box it uses. High means it leans on a lot.\"",
+   "\"쓰는 것: 이 상자가 쓰는 상자 밖의 것 수예요. 높으면 기대는 곳이 많아요.\""
+  ],
+  [
+   "\"Instability: uses ÷ (used by + uses). Near 0, much depends on it and it depends on little; near 1, the other way round.\"",
+   "\"불안정도: 쓰는 것 ÷ (쓰이는 곳 + 쓰는 것)이에요. 0에 가까우면 많이 쓰이고 적게 기대고, 1에 가까우면 그 반대예요.\""
+  ],
+  [
+   "${L ? `${kilo(L)} lines · ` : \"\"}used by ${f.fin} · uses ${f.fout}${f.inst == null ? \"\" : ` · instability ${f.inst.toFixed(2)}`}",
+   "${L ? `${kilo(L)}줄 · ` : \"\"}쓰이는 곳 ${f.fin} · 쓰는 것 ${f.fout}${f.inst == null ? \"\" : ` · 불안정도 ${f.inst.toFixed(2)}`}"
   ]
  ],
  "answers": [

@@ -89,6 +89,9 @@ that changed it, following renames) and `churn`, and the build lists files that 
 `--coupling-min` commits (default 3), in at least half their commits, with no import between them (commits that touch
 over 30 mapped files don't count). The build prints the top hotspots and these pairs: a pair across two groups is often
 a link to add to `links`, or a sign the grouping splits one concern. The page shows both under *Hotspots* (`H`).
+**Metrics:** the page's *Metrics* (`M`) shades boxes by size, fan-in ("used by"), fan-out ("uses") or instability,
+counted at whatever level is open. The build prints the files most other files import ("most used"): a change there
+reaches furthest, so mention them when the person asks where to be careful.
 **Orphans:** the build also lists JS/TS, Python and Rust files nothing on the map imports or links to ("not imported by
 anything"), leaving out tests, config, scripts, framework routes, `main`/`cli`/`server` files, executables and files a
 manifest, workflow or HTML page names; *Hotspots* gives them a dashed border. Read the list: a file another tool loads
