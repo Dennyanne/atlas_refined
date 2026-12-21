@@ -1,5 +1,7 @@
 # Atlas
 
+> **atlas_refined:** [papapitufo/atlas](https://github.com/papapitufo/atlas)의 포크예요. 겹침 없는 배치와 한국어 화면을 원본 파일을 거의 건드리지 않고 덧입혀서, 원본 업데이트를 계속 받을 수 있어요. 바꾼 내용과 업데이트 방법은 [FORK.md](FORK.md)를 보세요.
+
 **See a codebase as boxes you open in place, and see what changed.**
 
 Atlas is a Claude Code plugin. Run `/atlas` in a repo. Claude reads the code and groups it by what it *does*,
