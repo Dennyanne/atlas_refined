@@ -20,8 +20,8 @@ const headerFont = (() => { const c = document.createElement("canvas").getContex
 // an open box is at least wide enough for its name and the start of its summary on one line
 const headerWidth = (n) => Math.ceil(26 + headerFont('600 17px "Space Grotesk", Inter, sans-serif', n.name) + (n.summary ? 10 + Math.min(220, headerFont("13px Inter, sans-serif", n.summary)) : 0));
 const labelWidth = (s) => Math.ceil(labelFont.measureText(s).width) + 18;
-const trunkLabel = (t) => [...t.l].slice(0, 2).join(" · ");
-const labelled = (t) => zone(t.a) !== zone(t.b) && t.w > 2;
+const trunkLabel = (t) => (t.bad ? "breaks a rule" : [...t.l].slice(0, 2).join(" · "));
+const labelled = (t) => t.bad || (zone(t.a) !== zone(t.b) && t.w > 2);
 // One ELK edge per trunk (between the two children of the lowest common open box) and one per branch
 // (from a box inside an open box to that box's gateway, an ELK port), so the layout sees exactly what is drawn.
 const routeDir = new Map(), branchSegs = new Map(); // ELK edge id -> true when it runs from the trunk's a side to its b side

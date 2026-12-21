@@ -242,6 +242,51 @@
   [
    "\"Agent turns\" : `${AG} turns`",
    "\"에이전트 작업\" : `${AG} 작업`"
+  ],
+  [
+   "title=\"Hotspots (H)\" aria-pressed=\"false\">Hotspots</button>",
+   "title=\"핫스팟 (H)\" aria-pressed=\"false\">핫스팟</button>"
+  ],
+  [
+   "\"Hotspots: the redder a box, the more commits changed it and the bigger it is. Dotted red lines join code that changes together with no import between.\"",
+   "\"핫스팟: 커밋이 자주 바꾸고 클수록 상자가 붉어요. 빨간 점선은 import 없이 늘 함께 바뀌는 코드를 이어요.\""
+  ],
+  [
+   "Hotspot: ${n.kind === \"file\" ? `changed in ${revs} commit${revs === 1 ? \"\" : \"s\"}, +/− ${kilo(n.churn || 0)} lines` : `${revs} file changes`}${with_.length ? `<br>Changes with, no import: ${with_.join(\", \")}` : \"\"}",
+   "핫스팟: ${n.kind === \"file\" ? `커밋 ${revs}개가 바꿈, +/− ${kilo(n.churn || 0)}줄` : `파일 변경 ${revs}번`}${with_.length ? `<br>import 없이 함께 바뀜: ${with_.join(\", \")}` : \"\"}"
+  ],
+  [
+   "(${c.n} commits together)",
+   "(함께 바뀐 커밋 ${c.n}개)"
+  ],
+  [
+   "Breaks a rule${RULES.length ? ` (${(D.violations || []).length} arrow${(D.violations || []).length === 1 ? \"\" : \"s\"} in all)` : \"\"}",
+   "규칙 위반${RULES.length ? ` (전체 ${(D.violations || []).length}개)` : \"\"}"
+  ],
+  [
+   "Goes round in a cycle",
+   "순환"
+  ],
+  [
+   "Breaks a rule:<br>",
+   "규칙 위반:<br>"
+  ],
+  [
+   "In a cycle with ${cyc.filter((x) => x !== id).map((x) => esc(N.get(x).name)).join(\", \")}: each reaches the other through the arrows",
+   "${cyc.filter((x) => x !== id).map((x) => esc(N.get(x).name)).join(\", \")}와(과) 서로 import로 이어지는 순환이에요"
+  ],
+  [
+   "${r.to ? `must not use ${N.get(r.to)?.name || r.to}` : `may only use ${r.only.map((x) => N.get(x)?.name || x).join(\", \")}`}",
+   "${r.to ? `→ ${N.get(r.to)?.name || r.to} 금지` : `→ ${r.only.map((x) => N.get(x)?.name || x).join(\", \")}만 허용`}"
+  ],
+  [
+   "…and ${broken.length - 3} more",
+   "…그리고 ${broken.length - 3}개 더"
+  ],
+  [
+   "\"breaks a rule\"",
+   "\"규칙 위반\"",
+   "all"
   ]
  ],
  "answers": [

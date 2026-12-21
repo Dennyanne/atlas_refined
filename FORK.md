@@ -6,8 +6,8 @@
 
 | 파일 | 원본과의 관계 |
 |---|---|
-| `skills/atlas/viewer.html` | **원본 그대로** (고치지 않음) |
-| `skills/atlas/build.mjs` | 원본에서 **2줄만** 바꿈: `refine.mjs`를 불러와 viewer.html에 수정을 덧입힘 |
+| `skills/atlas/viewer.html` | 원본 + **핫스팟·규칙·순환 기능**(아래 3번). 원본에 제안할 수 있는 기능이라 직접 넣었어요 |
+| `skills/atlas/build.mjs` | 원본 + `refine.mjs` 2줄 + **핫스팟·규칙·순환 계산**(아래 3번) |
 | `skills/atlas/refined/` | **이 포크에만 있음.** 수정 전부 |
 | `test/refined.test.mjs` | 이 포크에만 있음. 수정이 원본에 제대로 얹히는지 검사 |
 | `.github/workflows/upstream-check.yml` | 이 포크에만 있음. 매주 원본 업데이트 확인 |
@@ -28,7 +28,7 @@
 2. 이슈가 **"안전해요"**라고 하면 저장소 첫 화면의 **Sync fork → Update branch**를 눌러요.
 3. **"충돌" 또는 "테스트 실패"**라고 하면 Claude에게 "원본 합쳐 줘"라고 맡겨요. 고칠 곳은 대부분 `refined/` 안에서 찾는 글자(앵커)를 새 원본에 맞추는 일이에요.
 
-충돌이 날 수 있는 곳은 원본 `build.mjs`의 그 2줄(import와 템플릿 읽는 줄)과 README 첫 줄뿐이에요.
+충돌이 날 수 있는 곳은 원본 `build.mjs`의 그 2줄(import와 템플릿 읽는 줄), README 첫 줄, 그리고 3번 기능이 들어간 `viewer.html`·`build.mjs`의 해당 부분이에요.
 
 ## 1. 겹침 없는 배치
 
@@ -70,6 +70,16 @@ Atlas 자체 저장소 지도(상자 62개)로도 확인했어요.
 
 이 지도에서는 교차가 오히려 늘었어요. 직각 선은 게이트웨이로 모일 때 서로 지나가는 지점이 생기고, 원본은 연한 선을 상자 위로 곧게 지나가게 그려서 교차로 세지 않은 경우가 많았어요. 대신 상자를 뚫거나 라벨이 상자를 가리는 곳은 없어요.
 
+## 3. 핫스팟, 동시 변경, 규칙, 순환
+
+원본에 없는 분석 기능이에요. 원본에도 쓸모 있는 기능이라 `refined/`로 덧입히지 않고 `viewer.html`과 `build.mjs`에 직접 넣었어요. 사용법은 README와 `skills/atlas/SKILL.md`에 있어요.
+
+- **핫스팟**(`H`): 커밋 수 × 크기로 상자를 붉게 칠해요. import 없이 함께 바뀌는 코드는 빨간 점선으로 이어요.
+- **규칙**: `model.json`의 `"rules"`로 의존 방향을 정해요. 어긴 화살표는 빨간색이에요. `build.mjs --check`는 위반이 있으면 종료 코드 1을 내요.
+- **순환**: 서로 import로 이어지는 상자 사이의 화살표를 주황색으로 칠해요.
+
+1번 배치(`refined/layout-edges.js`)가 원본의 화살표 그리는 부분을 통째로 바꾸므로, 규칙·순환 표시는 `layout-edges.js`와 `layout-graph.js`에도 들어 있어요. 원본을 합칠 때 화살표 코드가 바뀌었다면 두 곳을 함께 맞춰야 해요. `test/refined.test.mjs`가 빠진 곳을 알려 줘요. 화면 문구는 `ko.json`에서 한국어로 바꿔요.
+
 ## 테스트
 
-`node --test test/*.test.mjs` 110개(원본 105개 + 이 포크 5개)와 `test/smoke.sh`가 통과해요.
+`node --test test/*.test.mjs` 120개와 `test/smoke.sh`가 통과해요.
