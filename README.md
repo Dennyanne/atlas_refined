@@ -45,6 +45,10 @@ It follows the arrows backwards, so it knows what the map knows: imports, the li
 (uses ÷ (used by + uses): near 0, much rests on it; near 1, it rests on much). Each counts at whatever level is open,
 so a group's number is the group's. The tooltip gives all four. The build lists the files the most other files import.
 
+**See who knows the code.** With `"owners": true` in the model (off by default, since names reach the page), each box
+says who `CODEOWNERS` names for it and who changed it in the commits read, and *Metrics* gains *People*: how many
+people changed it (1 means one person knows it). The build lists the code one person changed (nearly) alone.
+
 **Find code nothing uses.** The build lists code files that nothing on the map imports or links to, and *Hotspots*
 gives them a dashed border. Entry points are left out: tests, config, scripts, framework pages and routes,
 `main`/`cli`/`server` files, executables, and files a `package.json`, workflow or HTML page names. It checks JS/TS,

@@ -1077,7 +1077,7 @@ let history = null, coupling = [];
 const diffs = {};
 if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   const n = +(argVal("--commits") || 100), since = argVal("--since");
-  const log = git(["log", "--first-parent", "--diff-merges=first-parent", "-M", `-n${n}`, ...(since ? [`--since=${since}`] : []), "--format=%x1e%H%x1f%h%x1f%an%x1f%aI%x1f%s", "--numstat", "--summary"]).toString();
+  const log = git(["log", "--first-parent", "--diff-merges=first-parent", "-M", `-n${n}`, ...(since ? [`--since=${since}`] : []), "--format=%x1e%H%x1f%h%x1f%aN%x1f%aI%x1f%s", "--numstat", "--summary"]).toString();
   const placeOf = (p) => (owner.has(p) ? fid(p) : (leafRules.find((r) => r.res.some((re) => re.test(p))) || {}).id || null);
   // Fill c.files from `--numstat --summary` lines; changes outside the map only count.
   const readChanges = (c, rest) => {
@@ -1111,7 +1111,7 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   // `churn`, the lines added and removed. Change coupling: files that are often committed together (at least
   // --coupling-min times, default 3, and in at least half their commits on average) but have no import between them.
   // Commits that touch more than 30 files on the map (formatting, renames, vendored code) say nothing about coupling.
-  const alias = new Map(), revs = new Map(), churn = new Map(), together = new Map();
+  const alias = new Map(), revs = new Map(), churn = new Map(), together = new Map(), authors = new Map();
   for (let i = commits.length - 1; i >= 0; i--) {
     const now = new Set();
     for (const f of commits[i].files) {
@@ -1119,6 +1119,7 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
       if (f.from) alias.set(f.from, p);
       if (!owner.has(p)) continue;
       now.add(p); churn.set(p, (churn.get(p) || 0) + f.add + f.del);
+      if (model.owners === true) { const m = authors.get(p) || authors.set(p, new Map()).get(p); m.set(commits[i].a, (m.get(commits[i].a) || 0) + Math.max(1, f.add + f.del)); }
     }
     for (const p of now) revs.set(p, (revs.get(p) || 0) + 1);
     if (now.size < 2 || now.size > 30) continue;
@@ -1126,6 +1127,8 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
     for (let a = 0; a < ps.length; a++) for (let b = a + 1; b < ps.length; b++) { const k = ps[a] + "\n" + ps[b]; together.set(k, (together.get(k) || 0) + 1); }
   }
   for (const [p, r] of revs) Object.assign(nodes.get(fid(p)), { revs: r, churn: churn.get(p) || 0 });
+  // "owners": true in the model: who changed each file in these commits, lines changed by author (names, no emails)
+  for (const [p, m] of authors) nodes.get(fid(p)).auth = Object.fromEntries([...m].sort((a, b) => b[1] - a[1]).slice(0, 8));
   const linked = new Set([...fileEdges.values()].flatMap((e) => [e.s + "\n" + e.t, e.t + "\n" + e.s]));
   const minTogether = Math.max(2, +(argVal("--coupling-min") || 3));
   coupling = [...together].map(([k, n]) => { const [a, b] = k.split("\n"); return { s: fid(a), t: fid(b), n, d: +(n / ((revs.get(a) + revs.get(b)) / 2)).toFixed(2) }; })
@@ -1338,6 +1341,28 @@ const orphans = files.filter((f) => ORPHAN_LANGS.has(langOf(f)) && owner.has(f) 
   && !ENTRY_PATH.test(f) && !ENTRY_TEXT.test(src.get(f) || "") && !entryGlobs.some((re) => re.test(f)) && !named(f));
 for (const f of orphans) nodes.get(fid(f)).orphan = true;
 
+// 6g. Owners, only with "owners": true in the model (names reach the page, and a published page shares them).
+// CODEOWNERS (root, .github/ or docs/; the last matching line wins, as on GitHub) puts declared owners on each file;
+// the history above adds who changed it (see "auth"). The page's tooltip shows both, and Metrics gains "People".
+const codeowners = [];
+if (model.owners === true) {
+  const co = ["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"].find((f) => fs.existsSync(path.join(repo, f)));
+  const coRe = (pat) => {
+    const anchored = pat.startsWith("/") || pat.replace(/\/$/, "").includes("/");
+    let p = pat.replace(/^\//, ""); const dir = p.endsWith("/"); if (dir) p = p.slice(0, -1);
+    const body = p.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/?/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\u0000/g, ".*");
+    return new RegExp((anchored ? "^" : "(^|/)") + body + (dir ? "/" : "(/|$)"));
+  };
+  if (co) for (const line of fs.readFileSync(path.join(repo, co), "utf8").split("\n")) {
+    const t = line.replace(/(^|\s)#.*$/, "").trim(); if (!t) continue;
+    const [pat, ...who] = t.split(/\s+/); codeowners.push({ re: coRe(pat), who });
+  }
+  for (const f of owner.keys()) {
+    let who = null; for (const r of codeowners) if (r.re.test(f)) who = r.who;
+    if (who?.length) nodes.get(fid(f)).owners = who;
+  }
+}
+
 // 7. The page, and an index of file -> group for tools that map changes onto the map.
 const data = {
   name: model.name, theme: model.theme, generated: new Date().toISOString().slice(0, 10),
@@ -1404,6 +1429,14 @@ if (history?.branch) {
   for (const e of fileEdges.values()) if (e.s !== e.t && e.s.startsWith("f:") && e.t.startsWith("f:")) (fin.get(e.t) || fin.set(e.t, new Set()).get(e.t)).add(e.s);
   const top = [...fin].filter(([, v]) => v.size >= 3).sort((a, b) => b[1].size - a[1].size || (a[0] < b[0] ? -1 : 1)).slice(0, 5);
   if (top.length) console.log("most used (files that import it):\n  " + top.map(([t, v]) => `${t.slice(2)}  ${v.size}`).join("\n  "));
+}
+if (model.owners === true) {
+  const fs_ = [...owner.keys()].map((f) => nodes.get(fid(f)));
+  const declared = fs_.filter((n) => n.owners).length;
+  const solo = fs_.filter((n) => n.auth && (n.lines || 0) >= 50).map((n) => { const v = Object.values(n.auth), all = v.reduce((a, b) => a + b, 0); return { n, who: Object.keys(n.auth)[0], share: v[0] / all, people: v.length }; })
+    .filter((x) => x.people === 1 || x.share >= 0.9).sort((a, b) => (b.n.lines || 0) - (a.n.lines || 0)).slice(0, 5);
+  console.log(`owners: ${codeowners.length ? `CODEOWNERS covers ${declared} of ${fs_.length} files` : "no CODEOWNERS"}${history ? "" : " (no history: who changed what is off)"}`
+    + (solo.length ? "\n  one person made (nearly) every change to:\n    " + solo.map((x) => `${x.n.path}  ${x.who} ${Math.round(x.share * 100)}%, ${x.n.lines} lines`).join("\n    ") : ""));
 }
 if (orphans.length) console.log(`not imported by anything (${orphans.length}; if one is an entry point, add a glob to "entries"):\n  ` + orphans.slice(0, 20).join("\n  ") + (orphans.length > 20 ? `\n  …and ${orphans.length - 20} more` : ""));
 if (args.includes("--check") && violations.length) process.exitCode = 1;

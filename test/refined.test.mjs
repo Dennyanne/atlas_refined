@@ -48,6 +48,7 @@ test("the refined layout still draws rule breaks and cycles, in Korean", () => {
   assert.match(html, />이 브랜치<\/button>/);
   assert.match(html, /<option value="inst">불안정도<\/option>/);
   assert.match(html, /쓰이는 곳: 상자 밖에서/);
+  assert.match(html, /<option value="ppl">사람<\/option>/);
   assert.doesNotMatch(html, /"breaks a rule"/);
 });
 

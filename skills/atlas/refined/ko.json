@@ -362,8 +362,8 @@
    "`${esc(c.br.base)}에서 갈라진 뒤 이 브랜치 (${esc(c.sh)}부터)`"
   ],
   [
-   "<select id=\"metric\" aria-label=\"Metric\" title=\"Colour boxes by a number (M)\"><option value=\"\">Metrics</option><option value=\"lines\">Size</option><option value=\"fin\">Used by</option><option value=\"fout\">Uses</option><option value=\"inst\">Instability</option></select>",
-   "<select id=\"metric\" aria-label=\"지표\" title=\"숫자로 상자 칠하기 (M)\"><option value=\"\">지표</option><option value=\"lines\">크기</option><option value=\"fin\">쓰이는 곳</option><option value=\"fout\">쓰는 것</option><option value=\"inst\">불안정도</option></select>"
+   "<select id=\"metric\" aria-label=\"Metric\" title=\"Colour boxes by a number (M)\"><option value=\"\">Metrics</option><option value=\"lines\">Size</option><option value=\"fin\">Used by</option><option value=\"fout\">Uses</option><option value=\"inst\">Instability</option><option value=\"ppl\">People</option></select>",
+   "<select id=\"metric\" aria-label=\"지표\" title=\"숫자로 상자 칠하기 (M)\"><option value=\"\">지표</option><option value=\"lines\">크기</option><option value=\"fin\">쓰이는 곳</option><option value=\"fout\">쓰는 것</option><option value=\"inst\">불안정도</option><option value=\"ppl\">사람</option></select>"
   ],
   [
    "\"Size: the bluer a box, the more lines of code in it.\"",
@@ -384,6 +384,18 @@
   [
    "${L ? `${kilo(L)} lines · ` : \"\"}used by ${f.fin} · uses ${f.fout}${f.inst == null ? \"\" : ` · instability ${f.inst.toFixed(2)}`}",
    "${L ? `${kilo(L)}줄 · ` : \"\"}쓰이는 곳 ${f.fin} · 쓰는 것 ${f.fout}${f.inst == null ? \"\" : ` · 불안정도 ${f.inst.toFixed(2)}`}"
+  ],
+  [
+   "\"People: how many people changed the code in a box in these commits. 1 means one person knows it.\"",
+   "\"사람: 이 커밋들에서 상자 안 코드를 바꾼 사람 수예요. 1이면 한 사람만 아는 코드예요.\""
+  ],
+  [
+   "`Owners: ${own.join(\", \")}`",
+   "`담당: ${own.join(\", \")}`"
+  ],
+  [
+   "`Changed by: ${top.join(\", \")}${pm.size > 3 ? ` and ${pm.size - 3} more` : \"\"}`",
+   "`바꾼 사람: ${top.join(\", \")}${pm.size > 3 ? ` 외 ${pm.size - 3}명` : \"\"}`"
   ]
  ],
  "answers": [
