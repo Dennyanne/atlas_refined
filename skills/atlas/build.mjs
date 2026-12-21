@@ -1072,7 +1072,7 @@ for (const x of externals) if (!usedExternal.has(x.id)) warnings.push(`outside s
 // and the diffs in a side file the page loads only when asked. Off with --no-history; --commits N, --since DATE.
 const argVal = (k) => { const i = args.indexOf(k); return i > -1 ? args[i + 1] : null; };
 const git = (a, input) => { const r = spawnSync("git", ["-C", repo, ...a], { input, maxBuffer: 1 << 30 }); return r.status === 0 ? r.stdout : null; };
-let history = null;
+let history = null, coupling = [];
 const diffs = {};
 if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   const n = +(argVal("--commits") || 100), since = argVal("--since");
@@ -1105,6 +1105,31 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
     commits.push(c);
   }
   commits.reverse(); // oldest first, left to right
+  // Hotspots and change coupling, from the commits above (not the agent turns). Walking newest first, a rename sends
+  // the old path's changes to the file's name today. On each file box: `revs`, the commits that changed it, and
+  // `churn`, the lines added and removed. Change coupling: files that are often committed together (at least
+  // --coupling-min times, default 3, and in at least half their commits on average) but have no import between them.
+  // Commits that touch more than 30 files on the map (formatting, renames, vendored code) say nothing about coupling.
+  const alias = new Map(), revs = new Map(), churn = new Map(), together = new Map();
+  for (let i = commits.length - 1; i >= 0; i--) {
+    const now = new Set();
+    for (const f of commits[i].files) {
+      const p = alias.get(f.p) || f.p;
+      if (f.from) alias.set(f.from, p);
+      if (!owner.has(p)) continue;
+      now.add(p); churn.set(p, (churn.get(p) || 0) + f.add + f.del);
+    }
+    for (const p of now) revs.set(p, (revs.get(p) || 0) + 1);
+    if (now.size < 2 || now.size > 30) continue;
+    const ps = [...now].sort();
+    for (let a = 0; a < ps.length; a++) for (let b = a + 1; b < ps.length; b++) { const k = ps[a] + "\n" + ps[b]; together.set(k, (together.get(k) || 0) + 1); }
+  }
+  for (const [p, r] of revs) Object.assign(nodes.get(fid(p)), { revs: r, churn: churn.get(p) || 0 });
+  const linked = new Set([...fileEdges.values()].flatMap((e) => [e.s + "\n" + e.t, e.t + "\n" + e.s]));
+  const minTogether = Math.max(2, +(argVal("--coupling-min") || 3));
+  coupling = [...together].map(([k, n]) => { const [a, b] = k.split("\n"); return { s: fid(a), t: fid(b), n, d: +(n / ((revs.get(a) + revs.get(b)) / 2)).toFixed(2) }; })
+    .filter((c) => c.n >= minTogether && c.d >= 0.5 && !linked.has(c.s + "\n" + c.t))
+    .sort((x, y) => y.n * y.d - x.n * x.d || (x.s + x.t < y.s + y.t ? -1 : 1)).slice(0, 60);
   // Claude turns, recorded by the plugin's hook: each is a pair of working-tree snapshots kept under refs/atlas/turns/.
   // The log lives inside .git (never committed), since it holds what the person asked.
   // Turned off ("turns": false in the model, or `git config atlas.turns false`): turns already recorded aren't shown.
@@ -1166,7 +1191,7 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   // "" (or false) hides the button. The absolute repo path goes in the page only when the template uses it.
   // --share builds the copy that gets published: no editor link, so no local path in it.
   const editorUrl = args.includes("--share") || model.editorUrl === false ? "" : typeof model.editorUrl === "string" ? model.editorUrl : "vscode://file/{path}:{line}";
-  history = { editorUrl, ...(editorUrl.includes("{path}") ? { repoPath: repo } : {}), diffs: Object.keys(diffs).length ? "diffs.json" : null, commits, turns };
+  history = { editorUrl, ...(editorUrl.includes("{path}") ? { repoPath: repo } : {}), diffs: Object.keys(diffs).length ? "diffs.json" : null, commits, turns, coupling };
 }
 
 // 6c. Source for "Ask Claude": a side file the page loads on the first question, then sends only the code under the
@@ -1251,6 +1276,12 @@ if (unowned.length) console.log("unplaced:\n  " + unowned.join("\n  "));
 if (bare.length) console.log(`no summary (add to "notes"): ${bare.length}\n  ` + bare.join("\n  "));
 if (warnings.length) console.log("warnings:\n  " + warnings.join("\n  "));
 if (history) { const ch = history.commits; console.log(`history: ${ch.length} commits${ch.length ? ` (${ch[0].d.slice(0, 10)} → ${ch[ch.length - 1].d.slice(0, 10)})` : ""}, ${ch.reduce((a, c) => a + c.files.length, 0)} file changes on the map, ${ch.reduce((a, c) => a + c.edges.add.length + c.edges.del.length, 0)} arrow changes, ${history.turns.length} agent turns, diffs ${history.diffs ? Math.round(fs.statSync(path.join(path.dirname(out), "diffs.json")).size / 1024) + " KB" : "off"}`); }
+if (history) {
+  // the busiest code by commits × size, and files that change together with no import between them
+  const pathOf = (id) => id.slice(2), hot = [...nodes.values()].filter((n) => n.revs).sort((a, b) => b.revs * Math.max(1, b.lines || 0) - a.revs * Math.max(1, a.lines || 0)).slice(0, 5);
+  if (hot.length) console.log("hotspots (commits × lines):\n  " + hot.map((n) => `${n.path}  ${n.revs} commit${n.revs === 1 ? "" : "s"}, ${n.lines || 0} lines`).join("\n  "));
+  if (coupling.length) console.log(`change together, no import (${coupling.length}):\n  ` + coupling.slice(0, 8).map((c) => `${pathOf(c.s)} <-> ${pathOf(c.t)}  ${c.n} commits, ${Math.round(c.d * 100)}%`).join("\n  "));
+}
 console.log(source ? `source for Ask: ${source.full} files in full, ${source.outl} as outlines, ${source.kb} KB${redact.count ? `, ${redact.count} secret-looking values masked` : ""}` : "source for Ask: off");
 if (args.includes("--summary")) {
   // connections between groups (files rolled up), strongest first: the check that the grouping tells a true story

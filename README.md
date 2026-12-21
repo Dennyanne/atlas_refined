@@ -31,6 +31,13 @@ in green, removed ones dashed. "Open changes" opens just the boxes needed to sho
 
 ![A range of five commits, one level open](docs/range.png)
 
+**See where the work piles up.** Press *Hotspots* (or `H`). The more commits changed a box and the bigger it is,
+the redder it gets: those are the places where a bug or a slow change is most likely, and where tidying pays off first.
+Dotted red lines join code that keeps changing together in the same commits with no import between them, like a
+handler and its client, or code and the doc that describes it. That's a dependency the arrows can't show. Hover a box
+for its commit count and what it changes with. It reads the same commits as the timeline (`--commits`, `--since`), and
+`--coupling-min N` (default 3) sets how many shared commits make a pair.
+
 **See what Claude did.** With the plugin installed, every Claude turn that changes code becomes a mark on a
 second, purple row above the commits, labelled with what you asked. Pick one (or drag across several) to see what
 Claude touched, including work that isn't committed yet, edits made from the shell, and new arrows. The page

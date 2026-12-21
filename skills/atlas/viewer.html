@@ -105,6 +105,11 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-se
 .k-table .d{bottom:auto;top:9px;background:var(--mint)}
 .e.nw{stroke:var(--acc);stroke-opacity:.95}
 .e.gone{stroke-dasharray:5 5;stroke-opacity:.55}
+/* Hotspots: redder = changed in more commits × bigger; dotted red = changed together with no import between */
+.heat:not(.hist) .n.hs:not(.open){background:color-mix(in srgb,var(--rm) calc(var(--hot,0) * 60%),var(--card))!important}
+.e.cpl{stroke:var(--rm);stroke-opacity:.75;stroke-dasharray:1 6}
+.dim .e.cpl:not(.hot){stroke-opacity:.12}
+#ui button.on{border-color:var(--ink);background:color-mix(in srgb,var(--rm) 18%,var(--card))}
 #tl{position:fixed;left:16px;bottom:14px;right:var(--ui-w,330px);z-index:5;display:flex;align-items:flex-end;gap:10px}
 #lanes{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
 .lane{display:flex;align-items:flex-end;gap:8px;min-width:0}
@@ -188,7 +193,7 @@ svg#edges.hide{opacity:0}
 <div id="cap"><b id="capT"></b><span id="capM"></span><button id="openChg" type="button">Open changes</button></div>
 <div id="tl"><div id="lanes"><div class="lane" id="laneT"><span class="lbl">Claude</span><div id="tticks" class="ticks t" role="toolbar" aria-label="Claude turns"></div></div><div class="lane" id="laneC"><span class="lbl">Commits</span><div id="ticks" class="ticks" role="toolbar" aria-label="Commits"></div></div></div><button id="now" type="button" class="on" title="Back to the current code (Esc)">Now</button></div>
 <div id="diff" role="dialog" aria-label="Diff"><header><b id="diffT"></b><a id="diffEd" href="#" rel="noopener">Open in editor</a><button id="diffCp" type="button">Copy git command</button><button id="diffAsk" type="button">Ask</button><button class="x" id="diffX" type="button" aria-label="Close">×</button></header><pre id="diffB"></pre></div>
-<div id="ui"><button id="zout" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button><button id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button><select id="theme" aria-label="Colour theme" title="Colour theme (T)"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option><option value="pastel">Pastel</option><option value="blueprint">Blueprint</option><option value="neon">Neon</option></select><button id="fit" type="button" title="Fit (0)">Fit</button><button id="tidy" type="button">Tidy</button><button id="reset" type="button">Close all</button></div>
+<div id="ui"><button id="zout" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button><button id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button><select id="theme" aria-label="Colour theme" title="Colour theme (T)"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option><option value="pastel">Pastel</option><option value="blueprint">Blueprint</option><option value="neon">Neon</option></select><button id="heat" type="button" title="Hotspots (H)" aria-pressed="false">Hotspots</button><button id="fit" type="button" title="Fit (0)">Fit</button><button id="tidy" type="button">Tidy</button><button id="reset" type="button">Close all</button></div>
 <script>const DATA=/*__DATA__*/null</script>
 <script src="https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js"></script>
 <script>
@@ -332,8 +337,27 @@ function flowBadge(n) {
   return one ? `<a class="fl${old ? " old" : ""}" href="${esc(fs_[0].url)}" target="_blank" rel="noopener" title="Open: ${title}">${label} ↗</a>`
     : `<i class="fl${old ? " old" : ""}" title="${title}">${label}</i>`;
 }
+// Hotspots (H): from the history, each box's commits × lines (summed up the tree), and pairs of files that change
+// together with no import between them, drawn between whatever boxes show them, only where no arrow already does.
+const CPL = DATA.history?.coupling || [], HEAT = new Map();
+for (const n of D.nodes) if (n.revs) for (const id of chains.get(n.id)) HEAT.set(id, (HEAT.get(id) || 0) + n.revs * Math.max(1, n.lines || 0));
+let heat = false;
+function couplingNow() {
+  if (!heat || chg || !CPL.length) return [];
+  const arrows = new Set(visibleEdges().map((e) => e.a + "|" + e.b)), m = new Map();
+  for (const c of CPL) {
+    if (!N.has(c.s) || !N.has(c.t)) continue;
+    const a = rep(c.s), b = rep(c.t);
+    if (a === b || !pos.has(a) || !pos.has(b) || chains.get(b).includes(a) || chains.get(a).includes(b)) continue;
+    const k = a < b ? a + "|" + b : b + "|" + a;
+    if (arrows.has(k)) continue;
+    const v = m.get(k) || m.set(k, { a: a < b ? a : b, b: a < b ? b : a, n: 0 }).get(k); v.n += c.n;
+  }
+  return [...m.values()];
+}
 function renderNodes() {
   const live = new Set();
+  const hotOn = heat && !chg, hotMax = hotOn ? Math.max(1, ...[...pos.keys()].filter((id) => id !== D.root && !isOpen(id)).map((id) => HEAT.get(id) || 0)) : 1;
   for (const [id, r] of pos) {
     if (id === D.root) continue;
     live.add(id);
@@ -346,9 +370,10 @@ function renderNodes() {
       if (par && n.parent !== D.root) Object.assign(el.style, { left: par.x + 20 + "px", top: par.y + 50 + "px", width: r.w + "px", height: r.h + "px" });
     }
     const cg = chg?.get(id);
-  const fl = flowsOf(n).map((f) => `Flow: ${esc(f.title)}${f.stale ? " (out of date)" : ""}`).join("<br>");
     el.style.setProperty("--heat", cg ? Math.min(1, Math.log10(1 + cg.add + cg.del) / Math.log10(1 + chgMax)).toFixed(2) : 0);
-    el.className = `n k-${n.kind}${cg ? " chg" : ""}${cg?.added ? " added" : ""}${isOpen(id) ? " open" : ""}${canOpen(id) && !isOpen(id) ? " can" : ""}${fresh ? " new" : ""}${sel === id ? " sel" : ""}`;
+    const hs = hotOn && HEAT.get(id) ? Math.sqrt(HEAT.get(id) / hotMax) : 0;
+    el.style.setProperty("--hot", hs.toFixed(2));
+    el.className = `n k-${n.kind}${cg ? " chg" : ""}${cg?.added ? " added" : ""}${isOpen(id) ? " open" : ""}${canOpen(id) && !isOpen(id) ? " can" : ""}${fresh ? " new" : ""}${sel === id ? " sel" : ""}${hs ? " hs" : ""}`;
     el.style.zIndex = chains.get(id).length;
     if (fresh) el.style.setProperty("--band", `var(--b${bandOf.get(id)})`);
     el.innerHTML = nodeHTML(n);
@@ -452,6 +477,11 @@ function renderEdges() {
       const A = pos.get(a), B = pos.get(b), [x1, y1, dx1, dy1] = side(A, B), [x2, y2, dx2, dy2] = side(B, A);
       paths += `<path class="e ${cls}" stroke-width="2.2" d="${curve(x1, y1, dx1, dy1, x2, y2, dx2, dy2).d}"${cls === "nw" ? ' marker-end="url(#an)"' : ""}/>`;
     }
+  }
+  for (const v of couplingNow()) {
+    const A = pos.get(v.a), B = pos.get(v.b), [x1, y1, dx1, dy1] = side(A, B), [x2, y2, dx2, dy2] = side(B, A);
+    const isHot = hot && (v.a === sel || v.b === sel);
+    paths += `<path class="e cpl${isHot ? " hot" : ""}" stroke-width="${Math.min(3.5, 1.4 + Math.log2(v.n) * 0.5).toFixed(2)}" d="${curve(x1, y1, dx1, dy1, x2, y2, dx2, dy2).d}"/>`;
   }
   svg.innerHTML = `<defs><marker id="an" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--acc)"/></marker><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--ink)" fill-opacity=".75"/></marker></defs>${paths}${dots}${labels}`;
 }
@@ -581,15 +611,32 @@ function showTip(id) {
   if (n.tables) meta = `${n.tables} tables`;
   const where = n.kind === "file" || n.kind === "table" ? `<code>${esc(n.path)}</code>` : n.paths ? `<code>${n.paths.map(esc).join("<br>")}</code>` : "";
   const how = canOpen(id) ? (isOpen(id) ? "Double-click to close" : "Double-click to open") : "";
+  const fl = flowsOf(n).map((f) => `Flow: ${esc(f.title)}${f.stale ? " (out of date)" : ""}`).join("<br>");
   const cg = chg?.get(id);
   const cgHTML = cg ? `<div class="m">${[...cg.files.values()].slice(0, 8).map((f) => `${f.st === "A" ? "new " : f.st === "D" ? "deleted " : ""}${esc(f.p.split("/").pop())} +${f.add} −${f.del}`).join("<br>")}${cg.files.size > 8 ? `<br>…and ${cg.files.size - 8} more` : ""}</div>` : "";
   tip.innerHTML = cgHTML ? `<b>${esc(n.name)}</b><div class="m">+${cg.add} −${cg.del} in ${cg.files.size} file${cg.files.size === 1 ? "" : "s"}${n.kind === "file" ? " · Double-click for the diff" : ""}</div>${cgHTML}` : `<b>${esc(n.name)}</b>${n.summary ? `<p>${esc(n.summary)}</p>` : ""}${where || meta || how ? `<div class="m">${[meta, how].filter(Boolean).map(esc).join(" · ")}</div>${where}` : ""}${fl ? `<div class="m">${fl}</div>` : ""}`;
+  if (heat && !cg && HEAT.get(id)) {
+    const under = (x) => chains.get(x).includes(id), revs = n.revs || D.nodes.filter((x) => x.revs && under(x.id)).reduce((a, x) => a + x.revs, 0);
+    const with_ = CPL.filter((c) => N.has(c.s) && N.has(c.t) && under(c.s) !== under(c.t)).slice(0, 3)
+      .map((c) => { const o = N.get(under(c.s) ? c.t : c.s); return `${esc(o.name)} (${c.n} commits together)`; });
+    tip.innerHTML += `<div class="m">Hotspot: ${n.kind === "file" ? `changed in ${revs} commit${revs === 1 ? "" : "s"}, +/− ${kilo(n.churn || 0)} lines` : `${revs} file changes`}${with_.length ? `<br>Changes with, no import: ${with_.join(", ")}` : ""}</div>`;
+  }
   tip.classList.add("on");
 }
 stage.addEventListener("pointerleave", () => { tipFor = null; tip.classList.remove("on"); });
 
 const fitAll = () => { const r = pos.get(D.root); cam = fitTo(r, 30, 1.2); applyCam(true); };
 document.getElementById("fit").onclick = fitAll;
+const heatBtn = document.getElementById("heat"), hintEl = document.getElementById("hint"), hintText = hintEl.textContent;
+if (!HEAT.size) heatBtn.style.display = "none";
+function setHeat(on) {
+  heat = on && HEAT.size > 0;
+  document.body.classList.toggle("heat", heat); heatBtn.classList.toggle("on", heat); heatBtn.setAttribute("aria-pressed", heat);
+  hintEl.textContent = heat ? "Hotspots: the redder a box, the more commits changed it and the bigger it is. Dotted red lines join code that changes together with no import between." : hintText;
+  if (heat) hintEl.style.opacity = 1;
+  renderNodes(); renderEdges();
+}
+heatBtn.onclick = () => { setHeat(!heat); heatBtn.blur(); };
 document.getElementById("reset").onclick = () => { open = new Set([D.root, ...D.open]); sel = null; refresh(); setTimeout(fitAll, 30); };
 document.getElementById("tidy").onclick = () => { placed = {}; save(); pos = place(); renderNodes(); renderEdges(); };
 // Keep the timeline clear of the buttons on the right, whatever their width.
@@ -604,6 +651,7 @@ addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") { sel = null; paintSelection(); }
   if ((ev.key === "t" || ev.key === "T") && !ev.metaKey && !ev.ctrlKey && !ev.altKey) setTheme(THEMES[(THEMES.indexOf(themeSel.value) + 1) % THEMES.length]);
   if ((ev.key === "f" || ev.key === "0") && !ev.metaKey && !ev.ctrlKey) fitAll();
+  if ((ev.key === "h" || ev.key === "H") && !ev.metaKey && !ev.ctrlKey && !ev.altKey) setHeat(!heat);
   if ((ev.key === "+" || ev.key === "=") && !ev.metaKey && !ev.ctrlKey) zoomMid(1.25);
   if ((ev.key === "-" || ev.key === "_") && !ev.metaKey && !ev.ctrlKey) zoomMid(0.8);
 });
