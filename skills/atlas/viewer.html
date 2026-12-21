@@ -107,6 +107,8 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-se
 .e.gone{stroke-dasharray:5 5;stroke-opacity:.55}
 /* Hotspots: redder = changed in more commits × bigger; dotted red = changed together with no import between */
 .heat:not(.hist) .n.hs:not(.open){background:color-mix(in srgb,var(--rm) calc(var(--hot,0) * 60%),var(--card))!important}
+/* Orphans, in Hotspots: a dashed border on code nothing on the map imports */
+.heat:not(.hist) .n.orph:not(.open){border-style:dashed!important;border-color:var(--mute)!important;opacity:.85}
 /* Rules and cycles: red = an arrow a rule in the model forbids; amber = arrows that go round in a cycle */
 .e.bad{stroke:var(--rm);stroke-opacity:.95}
 .e.cyc{stroke:#d98a00;stroke-opacity:.9}
@@ -378,6 +380,8 @@ for (const v of D.violations || []) (BAD.get(v.s + ">" + v.t) || BAD.set(v.s + "
 const ruleText = (r) => `${N.get(r.from)?.name || r.from} ${r.to ? `must not use ${N.get(r.to)?.name || r.to}` : `may only use ${r.only.map((x) => N.get(x)?.name || x).join(", ")}`}${r.why ? `: ${r.why}` : ""}`;
 for (const n of D.nodes) if (n.revs) for (const id of chains.get(n.id)) HEAT.set(id, (HEAT.get(id) || 0) + n.revs * Math.max(1, n.lines || 0));
 let heat = false;
+const ORPH = new Map(); // box -> orphan files at or under it
+for (const n of D.nodes) if (n.orphan) for (const id of chains.get(n.id)) ORPH.set(id, (ORPH.get(id) || 0) + 1);
 // Impact (I, or right-click → "What depends on this?"): arrows run from the code that uses something to what it
 // uses, so walking them backwards from the files under the picked box finds everything that would feel a change
 // there: 1 = uses it directly, 2+ = through other code. Every arrow counts, links and foreign keys included.
@@ -432,7 +436,7 @@ function renderNodes() {
     el.style.setProperty("--heat", cg ? Math.min(1, Math.log10(1 + cg.add + cg.del) / Math.log10(1 + chgMax)).toFixed(2) : 0);
     const hs = hotOn && HEAT.get(id) ? Math.sqrt(HEAT.get(id) / hotMax) : 0;
     el.style.setProperty("--hot", hs.toFixed(2));
-    el.className = `n k-${n.kind}${cg ? " chg" : ""}${cg?.added ? " added" : ""}${isOpen(id) ? " open" : ""}${canOpen(id) && !isOpen(id) ? " can" : ""}${fresh ? " new" : ""}${sel === id ? " sel" : ""}${hs ? " hs" : ""}${impClass(id)}`;
+    el.className = `n k-${n.kind}${cg ? " chg" : ""}${cg?.added ? " added" : ""}${isOpen(id) ? " open" : ""}${canOpen(id) && !isOpen(id) ? " can" : ""}${fresh ? " new" : ""}${sel === id ? " sel" : ""}${hs ? " hs" : ""}${hotOn && n.orphan ? " orph" : ""}${impClass(id)}`;
     el.style.zIndex = chains.get(id).length;
     if (fresh) el.style.setProperty("--band", `var(--b${bandOf.get(id)})`);
     el.innerHTML = nodeHTML(n);
@@ -710,6 +714,7 @@ function showTip(id) {
       .map((c) => { const o = N.get(under(c.s) ? c.t : c.s); return `${esc(o.name)} (${c.n} commits together)`; });
     tip.innerHTML += `<div class="m">Hotspot: ${n.kind === "file" ? `changed in ${revs} commit${revs === 1 ? "" : "s"}, +/− ${kilo(n.churn || 0)} lines` : `${revs} file changes`}${with_.length ? `<br>Changes with, no import: ${with_.join(", ")}` : ""}</div>`;
   }
+  if (heat && !cg && ORPH.get(id)) tip.innerHTML += `<div class="m" style="color:var(--mute)">${n.kind === "file" ? "Nothing on the map imports this file: unused, or an entry point the scan can't see" : `${ORPH.get(id)} file${ORPH.get(id) === 1 ? "" : "s"} nothing on the map imports`}</div>`;
   tip.classList.add("on");
 }
 stage.addEventListener("pointerleave", () => { tipFor = null; tip.classList.remove("on"); });
@@ -763,11 +768,11 @@ addEventListener("keydown", (ev) => {
 const fitAll = () => { const r = pos.get(D.root); cam = fitTo(r, 30, 1.2); applyCam(true); };
 document.getElementById("fit").onclick = fitAll;
 const heatBtn = document.getElementById("heat"), hintEl = document.getElementById("hint"), hintText = hintEl.textContent;
-if (!HEAT.size) heatBtn.style.display = "none";
+if (!HEAT.size && !ORPH.size) heatBtn.style.display = "none";
 function setHeat(on) {
-  heat = on && HEAT.size > 0;
+  heat = on && (HEAT.size > 0 || ORPH.size > 0);
   document.body.classList.toggle("heat", heat); heatBtn.classList.toggle("on", heat); heatBtn.setAttribute("aria-pressed", heat);
-  hintEl.textContent = heat ? "Hotspots: the redder a box, the more commits changed it and the bigger it is. Dotted red lines join code that changes together with no import between." : hintText;
+  hintEl.textContent = heat ? "Hotspots: the redder a box, the more commits changed it and the bigger it is. Dotted red lines join code that changes together with no import between. A dashed border marks code nothing imports." : hintText;
   if (heat) hintEl.style.opacity = 1;
   renderNodes(); renderEdges();
 }

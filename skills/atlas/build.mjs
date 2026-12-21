@@ -1287,6 +1287,31 @@ const cycles = []; // Tarjan's strongly connected components over groups
   for (const v of [...gEdges.keys()].sort()) if (!index.has(v)) visit(v);
 }
 
+// 6f. Orphans: code files nothing on the map imports or links to. Only for languages whose imports name files
+// (JS/TS, Python, Rust); Go packages, JVM classes, C sources and the like are reached in ways the scan can't see.
+// Entry points are never orphans: tests, config, scripts, framework routes, main/cli/server files, executables,
+// files a manifest, workflow or HTML page names by path, and whatever the model's "entries" globs match.
+const ORPHAN_LANGS = new Set(["js", "py", "rs"]);
+const ENTRY_PATH = new RegExp([
+  /(^|\/)(tests?|__tests__|__mocks__|specs?|e2e|cypress|playwright|fixtures?|testdata|benches|examples?|demos?|samples?|scripts?|bin|tools|migrations|seeds?|stories|\.storybook|docs?)\//.source,
+  /\.(test|spec|stories|story|e2e|bench|config|conf|setup)\.[^/]+$/.source,
+  /(^|\/)(test_[^/]*|[^/]*_test|conftest|setup|manage|wsgi|asgi|settings|urls|admin|apps|__init__|__main__|main|cli|server|app|index|worker|build|middleware|instrumentation)\.[^/.]+$/.source,
+  /(^|\/)(pages|routes|app|api|commands|management)\/|(^|\/)src\/lib\.rs$/.source,
+  /(^|\/)(vite|webpack|rollup|eslint|prettier|babel|jest|vitest|tailwind|postcss|next|nuxt|svelte|astro|playwright|tsup)\.[^/]*$/.source,
+].join("|"));
+const ENTRY_TEXT = /^#!|if __name__ == ["']__main__["']|^\s*fn main\s*\(/m;
+const entryGlobs = (Array.isArray(model.entries) ? model.entries : []).filter((g) => typeof g === "string").map(globRe);
+const mentions = repoFiles.filter((f) => /(^|\/)(package\.json|[^/]*\.html?|[^/]*\.ya?ml|[^/]*\.toml|[^/]*\.json|Dockerfile|Procfile|Makefile)$/.test(f) && !/(^|\/)(package-lock|[^/]*\.lock)\b/.test(f))
+  .map((f) => { try { const st = fs.statSync(path.join(repo, f)); return st.size < 300_000 ? [path.posix.dirname(f), fs.readFileSync(path.join(repo, f), "utf8")] : null; } catch { return null; } })
+  .filter(Boolean);
+const named = (f) => mentions.some(([d, text]) => { const rel = d === "." ? f : f.startsWith(d + "/") ? f.slice(d.length + 1) : null; return rel && text.includes(rel); });
+const usedBy = new Set();
+for (const e of fileEdges.values()) if (e.s !== e.t) usedBy.add(e.t);
+for (const t of tables.values()) if (t.file) usedBy.add(fid(t.file)); // a schema file is read by the ORM, and imports of it point at its tables
+const orphans = files.filter((f) => ORPHAN_LANGS.has(langOf(f)) && owner.has(f) && !usedBy.has(fid(f))
+  && !ENTRY_PATH.test(f) && !ENTRY_TEXT.test(src.get(f) || "") && !entryGlobs.some((re) => re.test(f)) && !named(f));
+for (const f of orphans) nodes.get(fid(f)).orphan = true;
+
 // 7. The page, and an index of file -> group for tools that map changes onto the map.
 const data = {
   name: model.name, theme: model.theme, generated: new Date().toISOString().slice(0, 10),
@@ -1340,6 +1365,7 @@ if (rules.length) console.log(violations.length ? `rule violations (${violations
   const r = rules[v.r], name = (id) => (id.startsWith("f:") ? id.slice(2) : nodes.get(id).name);
   return `${name(v.s)} -> ${name(v.t)}  (${r.to ? `${r.from} must not use ${r.to}` : `${r.from} may only use ${r.only.join(", ")}`}${r.why ? ": " + r.why : ""})`;
 }).join("\n  ") + (violations.length > 20 ? `\n  …and ${violations.length - 20} more` : "") : `rules: ${rules.length}, no violations`);
+if (orphans.length) console.log(`not imported by anything (${orphans.length}; if one is an entry point, add a glob to "entries"):\n  ` + orphans.slice(0, 20).join("\n  ") + (orphans.length > 20 ? `\n  …and ${orphans.length - 20} more` : ""));
 if (args.includes("--check") && violations.length) process.exitCode = 1;
 // --mermaid FILE: the map down to groups as a Mermaid flowchart, for a README or docs kept up to date in CI.
 // Containers become subgraphs, groups and outside services become nodes, file arrows roll up to them; within a box,

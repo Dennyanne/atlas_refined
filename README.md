@@ -40,6 +40,12 @@ Every box whose code uses it lights up: orange where it uses it directly, pale o
 other code, and the rest fades. The bar on top counts the files, and *Open them* opens just enough boxes to show them.
 It follows the arrows backwards, so it knows what the map knows: imports, the links in the model and foreign keys.
 
+**Find code nothing uses.** The build lists code files that nothing on the map imports or links to, and *Hotspots*
+gives them a dashed border. Entry points are left out: tests, config, scripts, framework pages and routes,
+`main`/`cli`/`server` files, executables, and files a `package.json`, workflow or HTML page names. It checks JS/TS,
+Python and Rust, whose imports name files. A file it gets wrong (a plugin another tool loads, say) goes in the model's
+`"entries"` globs. It is a list to look at, not to delete from.
+
 **Take it elsewhere.** *Export* turns what is open into Mermaid (copied, to paste into a README or a doc: open boxes
 become subgraphs, rule breaks stay red and cycles amber), or downloads it as an SVG or PNG picture, colours and all.
 For docs kept current in CI, `build.mjs --mermaid docs/map.mmd` writes the map down to its groups.

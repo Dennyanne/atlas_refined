@@ -248,8 +248,8 @@
    "title=\"핫스팟 (H)\" aria-pressed=\"false\">핫스팟</button>"
   ],
   [
-   "\"Hotspots: the redder a box, the more commits changed it and the bigger it is. Dotted red lines join code that changes together with no import between.\"",
-   "\"핫스팟: 커밋이 자주 바꾸고 클수록 상자가 붉어요. 빨간 점선은 import 없이 늘 함께 바뀌는 코드를 이어요.\""
+   "\"Hotspots: the redder a box, the more commits changed it and the bigger it is. Dotted red lines join code that changes together with no import between. A dashed border marks code nothing imports.\"",
+   "\"핫스팟: 커밋이 자주 바꾸고 클수록 상자가 붉어요. 빨간 점선은 import 없이 늘 함께 바뀌는 코드를 이어요. 점선 테두리는 아무것도 import하지 않는 코드예요.\""
   ],
   [
    "Hotspot: ${n.kind === \"file\" ? `changed in ${revs} commit${revs === 1 ? \"\" : \"s\"}, +/− ${kilo(n.churn || 0)} lines` : `${revs} file changes`}${with_.length ? `<br>Changes with, no import: ${with_.join(\", \")}` : \"\"}",
@@ -336,6 +336,14 @@
    "\"Couldn't make the picture here.\"",
    "\"여기서는 그림을 만들 수 없어요.\"",
    "all"
+  ],
+  [
+   "\"Nothing on the map imports this file: unused, or an entry point the scan can't see\"",
+   "\"지도에서 이 파일을 import하는 곳이 없어요. 안 쓰는 코드이거나, 스캔이 못 보는 진입점이에요\""
+  ],
+  [
+   "`${ORPH.get(id)} file${ORPH.get(id) === 1 ? \"\" : \"s\"} nothing on the map imports`",
+   "`아무것도 import하지 않는 파일 ${ORPH.get(id)}개`"
   ]
  ],
  "answers": [
