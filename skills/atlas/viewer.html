@@ -111,6 +111,16 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-se
 .e.bad{stroke:var(--rm);stroke-opacity:.95}
 .e.cyc{stroke:#d98a00;stroke-opacity:.9}
 .lb.bad rect{stroke:var(--rm)}
+/* Search (Ctrl+K or /): find a box by name, path or summary and jump to it */
+#find{position:fixed;z-index:25;left:50%;top:14vh;transform:translateX(-50%);width:min(560px,calc(100vw - 32px));display:none;flex-direction:column;background:var(--card);border:1px solid color-mix(in srgb,var(--line) 30%,transparent);border-radius:10px;box-shadow:0 12px 40px rgb(0 0 0/.18);overflow:hidden}
+#find.on{display:flex}
+#find input{font:16px Inter,sans-serif;padding:12px 14px;border:0;border-bottom:1px solid color-mix(in srgb,var(--line) 15%,transparent);background:var(--card);color:var(--ink);outline:none}
+#find ul{list-style:none;margin:0;padding:4px;max-height:min(420px,50vh);overflow:auto}
+#find li{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:6px;cursor:pointer}
+#find li.on{background:color-mix(in srgb,var(--tint) 12%,transparent)}
+#find li b{font:600 14px Inter,sans-serif}
+#find li span{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#find .none{padding:10px 12px;color:var(--mute);font-size:13px}
 #legend{position:fixed;left:16px;top:14px;z-index:5;display:none;gap:14px;font-size:12px;color:var(--mute);background:var(--card);border:1px solid color-mix(in srgb,var(--line) 25%,transparent);border-radius:8px;padding:6px 10px}
 #legend.on{display:flex}
 #legend i{display:inline-block;width:18px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:6px}
@@ -195,13 +205,14 @@ svg#edges.hide{opacity:0}
 <div id="stage"><div id="world"><svg id="edges"></svg></div></div>
 <div id="tip"></div>
 <div id="legend" aria-live="polite"></div>
+<div id="find" role="dialog" aria-label="Search the map"><input id="findQ" type="search" placeholder="Find a box, file or table…" autocomplete="off" spellcheck="false" aria-controls="findL"><ul id="findL" role="listbox"></ul></div>
 <div id="hint">Double-click a box to open it. Drag to move. Scroll or +/− to zoom. Right-click to ask. Pick a commit below to see what changed.</div>
 <div id="menu" role="menu"></div>
 <div id="ask" role="dialog" aria-label="Ask about this box"><header><b id="askT"></b><button id="askX" type="button" aria-label="Close">×</button></header><div class="log" id="askLog"></div><form id="askF"><input id="askI" autocomplete="off" placeholder="Ask about this…"><button type="submit">Ask</button></form></div>
 <div id="cap"><b id="capT"></b><span id="capM"></span><button id="openChg" type="button">Open changes</button></div>
 <div id="tl"><div id="lanes"><div class="lane" id="laneT"><span class="lbl">Claude</span><div id="tticks" class="ticks t" role="toolbar" aria-label="Claude turns"></div></div><div class="lane" id="laneC"><span class="lbl">Commits</span><div id="ticks" class="ticks" role="toolbar" aria-label="Commits"></div></div></div><button id="now" type="button" class="on" title="Back to the current code (Esc)">Now</button></div>
 <div id="diff" role="dialog" aria-label="Diff"><header><b id="diffT"></b><a id="diffEd" href="#" rel="noopener">Open in editor</a><button id="diffCp" type="button">Copy git command</button><button id="diffAsk" type="button">Ask</button><button class="x" id="diffX" type="button" aria-label="Close">×</button></header><pre id="diffB"></pre></div>
-<div id="ui"><button id="zout" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button><button id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button><select id="theme" aria-label="Colour theme" title="Colour theme (T)"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option><option value="pastel">Pastel</option><option value="blueprint">Blueprint</option><option value="neon">Neon</option></select><button id="heat" type="button" title="Hotspots (H)" aria-pressed="false">Hotspots</button><button id="fit" type="button" title="Fit (0)">Fit</button><button id="tidy" type="button">Tidy</button><button id="reset" type="button">Close all</button></div>
+<div id="ui"><button id="zout" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button><button id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button><select id="theme" aria-label="Colour theme" title="Colour theme (T)"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option><option value="pastel">Pastel</option><option value="blueprint">Blueprint</option><option value="neon">Neon</option></select><button id="srch" type="button" title="Search (Ctrl+K or /)">Search</button><button id="heat" type="button" title="Hotspots (H)" aria-pressed="false">Hotspots</button><button id="fit" type="button" title="Fit (0)">Fit</button><button id="tidy" type="button">Tidy</button><button id="reset" type="button">Close all</button></div>
 <script>const DATA=/*__DATA__*/null</script>
 <script src="https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js"></script>
 <script>
@@ -666,6 +677,52 @@ function showTip(id) {
 }
 stage.addEventListener("pointerleave", () => { tipFor = null; tip.classList.remove("on"); });
 
+// Search: rank name matches above path matches above summary matches; Enter opens the way down and centres the box.
+const findBox = document.getElementById("find"), findQ = document.getElementById("findQ"), findL = document.getElementById("findL");
+let found = [], foundAt = 0;
+const whereOf = (n) => chains.get(n.id).slice(1, -1).map((x) => N.get(x).name).join(" › ");
+function search(q) {
+  q = q.trim().toLowerCase(); if (!q) return [];
+  const hits = [];
+  for (const n of D.nodes) {
+    if (n.id === D.root) continue;
+    const name = (n.name || "").toLowerCase(), p = (n.path || "").toLowerCase(), sum = (n.summary || "").toLowerCase();
+    const score = name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : p.includes(q) ? 3 : sum.includes(q) ? 4 : -1;
+    if (score >= 0) hits.push([score, chains.get(n.id).length, n]);
+  }
+  return hits.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2].name.localeCompare(b[2].name)).slice(0, 12).map((h) => h[2]);
+}
+function paintFound() {
+  findL.innerHTML = found.length ? found.map((n, i) => `<li role="option" data-i="${i}"${i === foundAt ? ' class="on" aria-selected="true"' : ""}><b>${esc(n.kind === "file" ? n.path : n.name)}</b><span>${esc([whereOf(n), n.kind === "file" ? "" : n.summary].filter(Boolean).join(" · "))}</span></li>`).join("")
+    : findQ.value.trim() ? `<li class="none">No box, file or table matches</li>` : "";
+  findL.querySelector("li.on")?.scrollIntoView({ block: "nearest" });
+}
+function openFind() { hideMenu(); findBox.classList.add("on"); findQ.value = ""; found = []; foundAt = 0; paintFound(); findQ.focus(); }
+function closeFind() { findBox.classList.remove("on"); findQ.blur(); }
+async function jumpTo(id) {
+  closeFind();
+  for (const a of chains.get(id).slice(0, -1)) open.add(a);
+  sel = id; save();
+  while (busy) await new Promise((r) => setTimeout(r, 60));
+  await refresh();
+  const r = pos.get(id); if (!r) return;
+  const k = Math.min(1.1, Math.max(cam.k, 0.75));
+  cam = { k, x: innerWidth / 2 - (r.x + r.w / 2) * k, y: innerHeight * 0.42 - (r.y + r.h / 2) * k }; applyCam(true);
+  paintSelection();
+}
+findQ.addEventListener("input", () => { found = search(findQ.value); foundAt = 0; paintFound(); });
+findQ.addEventListener("keydown", (ev) => {
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); if (found.length) { foundAt = (foundAt + (ev.key === "ArrowDown" ? 1 : found.length - 1)) % found.length; paintFound(); } }
+  else if (ev.key === "Enter") { ev.preventDefault(); if (found[foundAt]) jumpTo(found[foundAt].id); }
+  else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeFind(); }
+});
+findL.addEventListener("pointerdown", (ev) => { const li = ev.target.closest("li[data-i]"); if (li) { ev.preventDefault(); jumpTo(found[+li.dataset.i].id); } });
+findBox.addEventListener("focusout", (ev) => { if (!findBox.contains(ev.relatedTarget)) closeFind(); });
+document.getElementById("srch").onclick = openFind;
+addEventListener("keydown", (ev) => {
+  if ((ev.key === "k" || ev.key === "K") && (ev.metaKey || ev.ctrlKey) && !ev.altKey) { ev.preventDefault(); findBox.classList.contains("on") ? closeFind() : openFind(); return; }
+  if (ev.key === "/" && !ev.metaKey && !ev.ctrlKey && !ev.target.closest?.("input,textarea,select")) { ev.preventDefault(); openFind(); }
+});
 const fitAll = () => { const r = pos.get(D.root); cam = fitTo(r, 30, 1.2); applyCam(true); };
 document.getElementById("fit").onclick = fitAll;
 const heatBtn = document.getElementById("heat"), hintEl = document.getElementById("hint"), hintText = hintEl.textContent;

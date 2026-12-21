@@ -32,6 +32,8 @@ groups, then files.
 **Drill down.** Double-click a box to open it in place. Arrows attach to the deepest open box, and arrows
 leaving an open box merge at a gateway dot on its border, labelled with how they talk (HTTPS, SQL, actions).
 Hover for one line about any box. Drag boxes wherever you like; Atlas remembers where you put them.
+Press `Ctrl+K` (or `/`) to find a box, file or table by name, path or summary: the boxes above it open and the map
+centres on it.
 
 **See the database.** The datastore holds the real tables: columns, primary and foreign keys, and arrows from
 the code that uses each table. Reads Drizzle, JPA `@Entity`, SQL `CREATE TABLE`, Prisma, and Ecto schemas and

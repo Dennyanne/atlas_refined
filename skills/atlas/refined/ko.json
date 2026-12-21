@@ -287,6 +287,18 @@
    "\"breaks a rule\"",
    "\"규칙 위반\"",
    "all"
+  ],
+  [
+   "<button id=\"srch\" type=\"button\" title=\"Search (Ctrl+K or /)\">Search</button>",
+   "<button id=\"srch\" type=\"button\" title=\"찾기 (Ctrl+K 또는 /)\">찾기</button>"
+  ],
+  [
+   "aria-label=\"Search the map\"><input id=\"findQ\" type=\"search\" placeholder=\"Find a box, file or table…\"",
+   "aria-label=\"지도에서 찾기\"><input id=\"findQ\" type=\"search\" placeholder=\"상자, 파일, 테이블 찾기…\""
+  ],
+  [
+   "No box, file or table matches",
+   "맞는 상자, 파일, 테이블이 없어요"
   ]
  ],
  "answers": [
