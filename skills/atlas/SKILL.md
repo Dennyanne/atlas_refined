@@ -80,6 +80,10 @@ It never publishes. `--no-build` only reloads when something else rebuilds the p
 with `--commits N` or `--since YYYY-MM-DD`. The page gets a timeline: pick a commit or drag across a range to
 light up what changed, see arrows that appeared or went away, and open just the changed boxes. Diffs go to
 `diffs.json` beside the page (capped by `--diff-cap`, off with `--no-diffs`) and load only when someone opens one.
+**Branch:** when the person asks what a branch or pull request changes, or wants to review one, build with
+`--base <the branch it goes into>` (usually the default branch: `git symbolic-ref --short refs/remotes/origin/HEAD`).
+The page then opens on *This branch* (`B`, beside *Now*): every change since the merge base, uncommitted work and new
+files included. The build prints the files, the new arrows, and new arrows that break a rule: read those out first.
 Publish `diffs.json` together with the page. **Hotspots:** from the same commits, each file box gets `revs` (commits
 that changed it, following renames) and `churn`, and the build lists files that change together in at least
 `--coupling-min` commits (default 3), in at least half their commits, with no import between them (commits that touch

@@ -45,6 +45,7 @@ test("the refined layout still draws rule breaks and cycles, in Korean", () => {
   assert.match(html, /placeholder="상자, 파일, 테이블 찾기…"/);
   assert.match(html, /지도에서 이 파일을 import하는 곳이 없어요/);
   assert.match(html, /점선 테두리는 아무것도 import하지 않는 코드예요/);
+  assert.match(html, />이 브랜치<\/button>/);
   assert.doesNotMatch(html, /"breaks a rule"/);
 });
 

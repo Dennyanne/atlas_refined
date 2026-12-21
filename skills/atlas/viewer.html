@@ -160,6 +160,9 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-se
 .two #cap{bottom:92px}
 #now{flex:none;font:500 13px Inter,sans-serif;min-height:34px;padding:0 12px;border-radius:8px;border:1px solid color-mix(in srgb,var(--line) 35%,transparent);background:var(--card);color:var(--ink);cursor:pointer}
 #now.on{border-color:var(--ink)}
+#brn{display:none;flex:none;font:500 13px Inter,sans-serif;min-height:34px;padding:0 12px;margin-right:6px;border-radius:8px;border:1px solid color-mix(in srgb,var(--line) 35%,transparent);background:var(--card);color:var(--ink);cursor:pointer}
+.has-brn #brn{display:block}
+#brn.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,var(--card))}
 #cap{position:fixed;left:16px;bottom:62px;z-index:5;max-width:min(760px,calc(100vw - 32px));display:none;align-items:baseline;gap:10px;background:var(--card);border:1px solid color-mix(in srgb,var(--line) 25%,transparent);border-radius:8px;padding:7px 10px;font-size:13px}
 #cap.on{display:flex}
 #cap b{font:600 14px "Space Grotesk",Inter,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -225,7 +228,7 @@ svg#edges.hide{opacity:0}
 <div id="menu" role="menu"></div>
 <div id="ask" role="dialog" aria-label="Ask about this box"><header><b id="askT"></b><button id="askX" type="button" aria-label="Close">×</button></header><div class="log" id="askLog"></div><form id="askF"><input id="askI" autocomplete="off" placeholder="Ask about this…"><button type="submit">Ask</button></form></div>
 <div id="cap"><b id="capT"></b><span id="capM"></span><button id="openChg" type="button">Open changes</button></div>
-<div id="tl"><div id="lanes"><div class="lane" id="laneT"><span class="lbl">Claude</span><div id="tticks" class="ticks t" role="toolbar" aria-label="Claude turns"></div></div><div class="lane" id="laneC"><span class="lbl">Commits</span><div id="ticks" class="ticks" role="toolbar" aria-label="Commits"></div></div></div><button id="now" type="button" class="on" title="Back to the current code (Esc)">Now</button></div>
+<div id="tl"><div id="lanes"><div class="lane" id="laneT"><span class="lbl">Claude</span><div id="tticks" class="ticks t" role="toolbar" aria-label="Claude turns"></div></div><div class="lane" id="laneC"><span class="lbl">Commits</span><div id="ticks" class="ticks" role="toolbar" aria-label="Commits"></div></div></div><button id="brn" type="button" title="Everything this branch changed, uncommitted work included (B)">This branch</button><button id="now" type="button" class="on" title="Back to the current code (Esc)">Now</button></div>
 <div id="diff" role="dialog" aria-label="Diff"><header><b id="diffT"></b><a id="diffEd" href="#" rel="noopener">Open in editor</a><button id="diffCp" type="button">Copy git command</button><button id="diffAsk" type="button">Ask</button><button class="x" id="diffX" type="button" aria-label="Close">×</button></header><pre id="diffB"></pre></div>
 <div id="ui"><button id="zout" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button><button id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button><select id="theme" aria-label="Colour theme" title="Colour theme (T)"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option><option value="pastel">Pastel</option><option value="blueprint">Blueprint</option><option value="neon">Neon</option></select><button id="xport" type="button" title="Export what is open now">Export</button><button id="srch" type="button" title="Search (Ctrl+K or /)">Search</button><button id="heat" type="button" title="Hotspots (H)" aria-pressed="false">Hotspots</button><button id="fit" type="button" title="Fit (0)">Fit</button><button id="tidy" type="button">Tidy</button><button id="reset" type="button">Close all</button></div>
 <script>const DATA=/*__DATA__*/null</script>
@@ -809,11 +812,11 @@ themeSel.onchange = () => { setTheme(themeSel.value); themeSel.blur(); };
 // History: pick a commit (or drag across a range) to light up what changed.
 // Two rows: commits, and Claude turns (recorded by the plugin's hook). A selection lives in one row.
 const H = D.history, ticks = document.getElementById("ticks"), tticks = document.getElementById("tticks");
-const LANES = { c: H?.commits || [], t: H?.turns || [] }, laneEl = { c: ticks, t: tticks };
+const LANES = { c: H?.commits || [], t: H?.turns || [], b: H?.branch ? [H.branch] : [] }, laneEl = { c: ticks, t: tticks };
 // The turns row is named after who made the turns: "Claude", "Pi", or "Agents" when there are several.
 const AG = (() => { const s = new Set(LANES.t.map((c) => c.a || "Claude")); return s.size > 1 ? "Agents" : [...s][0] || "Claude"; })();
 document.querySelector("#laneT .lbl").textContent = AG; tticks.setAttribute("aria-label", AG === "Agents" ? "Agent turns" : `${AG} turns`);
-const byH = new Map([...LANES.c, ...LANES.t].map((c) => [c.h, c]));
+const byH = new Map([...LANES.c, ...LANES.t, ...LANES.b].map((c) => [c.h, c]));
 const picked = () => (cur ? LANES[cur.lane].slice(cur.a, cur.b + 1) : []);
 let cur = null, chg = null, chgMax = 1, span = { add: [], del: [] }, diffData = null;
 function computeChanges() {
@@ -846,17 +849,19 @@ function setSpan(a, b, lane = "c") {
   document.body.classList.toggle("hist-t", cur?.lane === "t");
   for (const L of ["c", "t"]) [...laneEl[L].children].forEach((t, i) => t.classList.toggle("on", !!cur && cur.lane === L && i >= cur.a && i <= cur.b));
   document.getElementById("now").classList.toggle("on", !cur);
+  document.getElementById("brn").classList.toggle("on", cur?.lane === "b");
   const cap = document.getElementById("cap");
   if (cur) {
     const cs = picked(), isT = cur.lane === "t", add = cs.reduce((x, c) => x + c.files.reduce((y, f) => y + f.add, 0), 0), del = cs.reduce((x, c) => x + c.files.reduce((y, f) => y + f.del, 0), 0);
     const out = cs.reduce((x, c) => x + c.out, 0);
-    document.getElementById("capT").textContent = cs.length === 1 ? cs[0].s : `${cs.length} ${isT ? (AG === "Agents" ? "agent" : AG) + " turns" : "commits"}`;
-    document.getElementById("capM").textContent = (cs.length === 1 ? (isT ? `${cs[0].a || "Claude"} · ${fmtWhen(cs[0].d)}` : `${cs[0].sh} · ${cs[0].a} · ${fmtDay(cs[0].d)}`) : `${fmtDay(cs[0].d)} → ${fmtDay(cs[cs.length - 1].d)}`) + ` · +${add.toLocaleString()} −${del.toLocaleString()}` + (span.add.length || span.del.length ? ` · ${span.add.length} new, ${span.del.length} gone arrows` : "") + (out ? ` · ${out} files off the map` : "");
+    const isB = cur.lane === "b";
+    document.getElementById("capT").textContent = isB ? `This branch: ${cs[0].br.name}, since ${cs[0].br.base}` : cs.length === 1 ? cs[0].s : `${cs.length} ${isT ? (AG === "Agents" ? "agent" : AG) + " turns" : "commits"}`;
+    document.getElementById("capM").textContent = (isB ? `${cs[0].files.length} files, from ${cs[0].sh}, uncommitted work included` : cs.length === 1 ? (isT ? `${cs[0].a || "Claude"} · ${fmtWhen(cs[0].d)}` : `${cs[0].sh} · ${cs[0].a} · ${fmtDay(cs[0].d)}`) : `${fmtDay(cs[0].d)} → ${fmtDay(cs[cs.length - 1].d)}`) + ` · +${add.toLocaleString()} −${del.toLocaleString()}` + (span.add.length || span.del.length ? ` · ${span.add.length} new, ${span.del.length} gone arrows` : "") + (out ? ` · ${out} files off the map` : "");
     cap.classList.add("on");
   } else cap.classList.remove("on");
   renderNodes(); paintSelection();
 }
-if (LANES.c.length || LANES.t.length) {
+if (LANES.c.length || LANES.t.length || LANES.b.length) {
   if (LANES.t.length) document.body.classList.add("two");
   if (!LANES.c.length) document.getElementById("laneC").style.display = "none";
   for (const L of ["c", "t"]) {
@@ -876,8 +881,17 @@ if (LANES.c.length || LANES.t.length) {
     el.addEventListener("pointerleave", () => tip.classList.remove("on"));
   }
   document.getElementById("now").onclick = () => setSpan(null);
+  // --base: one more change, everything the branch did since it left the base. The page opens on it.
+  if (LANES.b.length) {
+    document.body.classList.add("has-brn");
+    const brn = document.getElementById("brn"), toggleB = () => (cur?.lane === "b" ? setSpan(null) : setSpan(0, 0, "b"));
+    brn.onclick = () => { toggleB(); brn.blur(); };
+    addEventListener("keydown", (ev) => { if ((ev.key === "b" || ev.key === "B") && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.target.closest?.("input,select,textarea")) toggleB(); });
+    setTimeout(() => cur || setSpan(0, 0, "b"), 0);
+  }
   addEventListener("keydown", (ev) => {
     if (ev.target.closest?.("input,select")) return;
+    if (cur?.lane === "b" && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) return;
     const L = cur?.lane || (LANES.c.length ? "c" : "t"), el = laneEl[L], last = LANES[L].length - 1;
     if (ev.key === "ArrowLeft") { const i = cur ? Math.max(0, cur.a - 1) : last; setSpan(i, i, L); el.children[i]?.scrollIntoView({ inline: "nearest" }); }
     if (ev.key === "ArrowRight" && cur) { if (cur.b >= last) setSpan(null); else { setSpan(cur.b + 1, cur.b + 1, L); el.children[cur.b]?.scrollIntoView({ inline: "nearest" }); } }
@@ -916,7 +930,7 @@ async function showDiff(path) {
   let html = "";
   for (const h of shas) {
     const c = byH.get(h), patch = data[h]?.[path];
-    html += `<div class="cm">${c.ra ? `${esc(c.a || "Claude")} · ${esc(fmtWhen(c.d))}` : esc(c.sh)} · ${esc(c.s)}</div>`;
+    html += `<div class="cm">${c.br ? `This branch since ${esc(c.br.base)} (from ${esc(c.sh)})` : c.ra ? `${esc(c.a || "Claude")} · ${esc(fmtWhen(c.d))}` : esc(c.sh)}${c.br ? "" : ` · ${esc(c.s)}`}</div>`;
     if (!patch) { html += `<div class="hk">(not stored: too large, or past the diff cap)</div>`; continue; }
     for (const line of patch.split("\n")) {
       if (/^(diff --git|index |--- |\+\+\+ |similarity|rename |new file|deleted file)/.test(line)) continue;
@@ -930,14 +944,14 @@ document.getElementById("diffX").onclick = () => diffBox.classList.remove("on");
 document.getElementById("diffCp").onclick = async () => {
   const p = diffBox.dataset.path, info = chg?.get("f:" + p)?.files.get(p), shas = info?.commits || [];
   const first = byH.get(shas[0]), last = byH.get(shas[shas.length - 1]);
-  const cmd = first?.ra ? `git diff ${shq(first.ra)} ${shq(last.rb)} -- ${shq(p)}` : shas.length > 1 ? `git diff ${shq(first.sh + "^")} ${shq(last.sh)} -- ${shq(p)}` : `git show ${shq(first ? first.sh : "HEAD")} -- ${shq(p)}`;
+  const cmd = first?.br ? `git diff ${shq(first.br.mb.slice(0, 12))} -- ${shq(p)}` : first?.ra ? `git diff ${shq(first.ra)} ${shq(last.rb)} -- ${shq(p)}` : shas.length > 1 ? `git diff ${shq(first.sh + "^")} ${shq(last.sh)} -- ${shq(p)}` : `git show ${shq(first ? first.sh : "HEAD")} -- ${shq(p)}`;
   try { await navigator.clipboard.writeText(cmd); flash("Copied: " + cmd); } catch { flash(cmd); }
 };
 document.getElementById("diffAsk").onclick = () => { const id = "f:" + diffBox.dataset.path; if (sampler && N.has(id)) { openAsk(id); askChange(id); } else flash("Asking Claude isn't available here."); };
 async function changeContext(id) {
   const v = chg?.get(id); if (!v) return "";
   const cs = picked().filter((c) => c.files.some((f) => v.files.has(f.p)));
-  let t = `CHANGES IN THIS BOX (selected ${cur.lane === "t" ? "agent turns; each line is what the person asked" : "commits"})\n` + cs.map((c) => `- ${c.ra ? fmtWhen(c.d) : c.sh} ${c.s}`).join("\n") + "\nFiles:\n" + [...v.files.values()].map((f) => `- ${f.p} (${f.st}, +${f.add} −${f.del})`).join("\n");
+  let t = `CHANGES IN THIS BOX (selected ${cur.lane === "b" ? `this branch since it left ${cur && LANES.b[0].br.base}, uncommitted work included` : cur.lane === "t" ? "agent turns; each line is what the person asked" : "commits"})\n` + cs.map((c) => `- ${c.ra ? fmtWhen(c.d) : c.sh} ${c.s}`).join("\n") + "\nFiles:\n" + [...v.files.values()].map((f) => `- ${f.p} (${f.st}, +${f.add} −${f.del})`).join("\n");
   const inBox = (x) => chains.get(x[0])?.includes(id) || chains.get(x[1])?.includes(id);
   const na = span.add.filter(inBox).slice(0, 20), nd = span.del.filter(inBox).slice(0, 20);
   if (na.length) t += "\nNew arrows: " + na.map(([a, b]) => `${pathOf(a)} → ${pathOf(b)}`).join("; ");

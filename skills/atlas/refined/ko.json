@@ -344,6 +344,22 @@
   [
    "`${ORPH.get(id)} file${ORPH.get(id) === 1 ? \"\" : \"s\"} nothing on the map imports`",
    "`아무것도 import하지 않는 파일 ${ORPH.get(id)}개`"
+  ],
+  [
+   "title=\"Everything this branch changed, uncommitted work included (B)\">This branch</button>",
+   "title=\"이 브랜치가 바꾼 모든 것, 커밋 안 한 작업 포함 (B)\">이 브랜치</button>"
+  ],
+  [
+   "`This branch: ${cs[0].br.name}, since ${cs[0].br.base}`",
+   "`이 브랜치: ${cs[0].br.name}, ${cs[0].br.base}에서 갈라진 뒤`"
+  ],
+  [
+   "`${cs[0].files.length} files, from ${cs[0].sh}, uncommitted work included`",
+   "`파일 ${cs[0].files.length}개, ${cs[0].sh}부터, 커밋 안 한 작업 포함`"
+  ],
+  [
+   "`This branch since ${esc(c.br.base)} (from ${esc(c.sh)})`",
+   "`${esc(c.br.base)}에서 갈라진 뒤 이 브랜치 (${esc(c.sh)}부터)`"
   ]
  ],
  "answers": [

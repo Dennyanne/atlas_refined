@@ -61,6 +61,9 @@ SeaORM `table_name`.
 **See what changed.** A timeline of recent commits runs along the bottom. Pick a commit, or drag across several,
 and the boxes that changed light up with `+added −removed` counts, brighter for bigger changes. New arrows show
 in green, removed ones dashed. "Open changes" opens just the boxes needed to show the changed files.
+Built with `--base main`, the page opens on *This branch* (`B`): everything the branch changed since it left `main`,
+uncommitted work and new files included, the way a pull request would show it. The build also lists the arrows the
+branch adds and any that break a rule.
 
 ![Picking a commit, opening the changes, reading a diff](docs/history.gif)
 
@@ -289,7 +292,7 @@ arrows. `skills/atlas/SKILL.md` has the details for each language.
 - `skills/atlas/viewer.html` is the page: ELK.js layout, hand-drawn bundled arrows, no framework.
 
 ```
-node skills/atlas/build.mjs <repo>/.atlas/model.json --summary    # also: --commits N, --since DATE, --no-history, --no-source, --share
+node skills/atlas/build.mjs <repo>/.atlas/model.json --summary    # also: --base BRANCH, --commits N, --since DATE, --no-history, --no-source, --share
 ```
 
 See `skills/atlas/SKILL.md` for the model schema, and `skills/atlas/examples/shelf.json` for a full example.

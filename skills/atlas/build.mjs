@@ -1150,11 +1150,32 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
       if (c.files.length || c.out) turns.push(c);
     }
   }
-  const all = [...commits, ...turns];
+  // --base REF: everything this branch changed since it left REF (the merge base), uncommitted work and new files
+  // included, as one more change the page can show ("This branch" beside "Now"). For reviewing a branch or a PR.
+  let branch = null;
+  const baseRef = argVal("--base");
+  if (baseRef) {
+    const mb = git(["merge-base", baseRef, "HEAD"])?.toString().trim();
+    if (!mb) console.error(`--base: can't find where this branch left "${baseRef}"`);
+    else {
+      const name = git(["rev-parse", "--abbrev-ref", "HEAD"])?.toString().trim() || "HEAD";
+      const c = { h: "branch", sh: mb.slice(0, 7), a: "", d: new Date().toISOString(), s: `${name} since ${baseRef}`, br: { base: baseRef, mb, name }, files: [], out: 0, edges: { add: [], del: [] } };
+      Object.defineProperties(c, { base: { value: mb }, head: { value: "WORKTREE" } });
+      readChanges(c, (git(["diff", "--numstat", "--summary", "-M", mb])?.toString() || "").split("\n"));
+      const fresh = (git(["ls-files", "--others", "--exclude-standard", "-z"])?.toString() || "").split("\0").filter((f) => f && placeOf(f));
+      for (const f of fresh) c.files.push({ p: f, n: placeOf(f), add: (src.get(f) ?? (() => { try { return fs.readFileSync(path.join(repo, f), "utf8"); } catch { return ""; } })()).split("\n").length, del: 0, st: "A" });
+      Object.defineProperty(c, "fresh", { value: new Set(fresh) });
+      branch = c;
+    }
+  }
+  const all = [...commits, ...turns, ...(branch ? [branch] : [])];
   // arrows before/after, for changed code files only, read in one batch through git cat-file
   const want = [];
-  for (const c of all) for (const f of c.files) if (langOf(f.p)) { want.push(`${c.head}:${f.p}`, `${c.base}:${f.from || f.p}`); }
   const blobs = new Map();
+  for (const c of all) for (const f of c.files) if (langOf(f.p)) {
+    if (c.head === "WORKTREE") { try { blobs.set(`WORKTREE:${f.p}`, fs.readFileSync(path.join(repo, f.p), "utf8")); } catch {} } else want.push(`${c.head}:${f.p}`);
+    want.push(`${c.base}:${f.from || f.p}`);
+  }
   if (want.length) {
     const buf = git(["cat-file", "--batch"], want.join("\n") + "\n");
     let i = 0, k = 0;
@@ -1176,9 +1197,14 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   }
   // diffs, one git show per commit, capped per file and overall; kept out of the page
   let total = 0; const CAP_FILE = 30000, CAP_ALL = +(argVal("--diff-cap") || 3e6);
-  if (!args.includes("--no-diffs")) for (const c of [...turns].reverse().concat([...commits].reverse())) {
+  if (!args.includes("--no-diffs")) for (const c of [...(branch ? [branch] : []), ...[...turns].reverse(), ...[...commits].reverse()]) {
     if (total > CAP_ALL || !c.files.length) continue;
-    const out_ = git(c.turn ? ["diff", "--no-color", "-U3", "-M", c.base, c.head] : ["show", "--format=", "--no-color", "-U3", "-M", "--diff-merges=first-parent", c.h]); if (!out_) continue;
+    let out_ = git(c.br ? ["diff", "--no-color", "-U3", "-M", c.base] : c.turn ? ["diff", "--no-color", "-U3", "-M", c.base, c.head] : ["show", "--format=", "--no-color", "-U3", "-M", "--diff-merges=first-parent", c.h]); if (!out_) continue;
+    if (c.br) for (const f of c.fresh) { // new files git doesn't track yet, written as diffs by hand
+      let t = ""; try { t = fs.readFileSync(path.join(repo, f), "utf8"); } catch { continue; }
+      const ls = t.replace(/\n$/, "").split("\n");
+      out_ = out_.toString() + `diff --git a/${f} b/${f}\nnew file\n--- /dev/null\n+++ b/${f}\n@@ -0,0 +1,${ls.length} @@\n` + ls.map((l) => "+" + l).join("\n") + "\n";
+    }
     const onMap = new Set(c.files.map((f) => f.p)), per = {};
     for (const chunk of out_.toString().split(/^(?=diff --git )/m)) {
       const m = chunk.match(/^diff --git a\/(.+?) b\/(.+)$/m); if (!m || !onMap.has(m[2])) continue;
@@ -1192,7 +1218,7 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   // "" (or false) hides the button. The absolute repo path goes in the page only when the template uses it.
   // --share builds the copy that gets published: no editor link, so no local path in it.
   const editorUrl = args.includes("--share") || model.editorUrl === false ? "" : typeof model.editorUrl === "string" ? model.editorUrl : "vscode://file/{path}:{line}";
-  history = { editorUrl, ...(editorUrl.includes("{path}") ? { repoPath: repo } : {}), diffs: Object.keys(diffs).length ? "diffs.json" : null, commits, turns, coupling };
+  history = { editorUrl, ...(editorUrl.includes("{path}") ? { repoPath: repo } : {}), diffs: Object.keys(diffs).length ? "diffs.json" : null, commits, turns, coupling, ...(branch ? { branch } : {}) };
 }
 
 // 6c. Source for "Ask Claude": a side file the page loads on the first question, then sends only the code under the
@@ -1365,6 +1391,14 @@ if (rules.length) console.log(violations.length ? `rule violations (${violations
   const r = rules[v.r], name = (id) => (id.startsWith("f:") ? id.slice(2) : nodes.get(id).name);
   return `${name(v.s)} -> ${name(v.t)}  (${r.to ? `${r.from} must not use ${r.to}` : `${r.from} may only use ${r.only.join(", ")}`}${r.why ? ": " + r.why : ""})`;
 }).join("\n  ") + (violations.length > 20 ? `\n  …and ${violations.length - 20} more` : "") : `rules: ${rules.length}, no violations`);
+if (history?.branch) {
+  const b = history.branch, k = (e) => e[0] + ">" + e[1], added = new Set(b.edges.add.map(k));
+  const newBad = violations.filter((v) => added.has(v.s + ">" + v.t)); // rule breaks this branch brings in
+  console.log(`branch ${b.br.name} since ${b.br.base} (from ${b.sh}): ${b.files.length} files on the map, +${b.files.reduce((a, f) => a + f.add, 0)} −${b.files.reduce((a, f) => a + f.del, 0)}${b.out ? `, ${b.out} outside it` : ""}`
+    + (b.edges.add.length ? `\n  new arrows: ` + b.edges.add.slice(0, 10).map(([s0, t0]) => `${nodes.get(s0)?.path || s0} -> ${nodes.get(t0)?.path || nodes.get(t0)?.name || t0}`).join("\n              ") : "")
+    + (b.edges.del.length ? `\n  arrows gone: ${b.edges.del.length}` : "")
+    + (newBad.length ? `\n  breaks a rule (${newBad.length}): ` + newBad.slice(0, 10).map((v) => `${v.s.slice(2)} -> ${v.t.replace(/^\w:/, "")}`).join(", ") : ""));
+}
 if (orphans.length) console.log(`not imported by anything (${orphans.length}; if one is an entry point, add a glob to "entries"):\n  ` + orphans.slice(0, 20).join("\n  ") + (orphans.length > 20 ? `\n  …and ${orphans.length - 20} more` : ""));
 if (args.includes("--check") && violations.length) process.exitCode = 1;
 // --mermaid FILE: the map down to groups as a Mermaid flowchart, for a README or docs kept up to date in CI.
