@@ -319,6 +319,23 @@
   [
    "btn(\"What depends on this?\", \"impact\")",
    "btn(\"이걸 쓰는 곳 보기\", \"impact\")"
+  ],
+  [
+   "<button id=\"xport\" type=\"button\" title=\"Export what is open now\">Export</button>",
+   "<button id=\"xport\" type=\"button\" title=\"지금 열린 지도 내보내기\">내보내기</button>"
+  ],
+  [
+   "`<div class=\"h\">Export what is open</div>` + btn(\"Copy as Mermaid\", \"x-mmd\") + btn(\"Download SVG\", \"x-svg\") + btn(\"Download PNG\", \"x-png\")",
+   "`<div class=\"h\">지금 열린 지도 내보내기</div>` + btn(\"Mermaid로 복사\", \"x-mmd\") + btn(\"SVG 내려받기\", \"x-svg\") + btn(\"PNG 내려받기\", \"x-png\")"
+  ],
+  [
+   "flash(\"Copied Mermaid. Paste it into a README or a doc.\")",
+   "flash(\"Mermaid를 복사했어요. README나 문서에 붙여 넣으세요.\")"
+  ],
+  [
+   "\"Couldn't make the picture here.\"",
+   "\"여기서는 그림을 만들 수 없어요.\"",
+   "all"
   ]
  ],
  "answers": [

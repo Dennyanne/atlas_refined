@@ -161,6 +161,10 @@ them, and the page draws arrows that go round a cycle in amber, among whatever b
 by hand (webhooks, actors) and foreign keys never count as a cycle. A cycle between two groups often means a file sits
 in the wrong group: check before you finish the model.
 
+**Mermaid:** when the person wants the map in a README or docs, `--mermaid <file>` writes it down to groups as a
+Mermaid flowchart (containers as subgraphs, weak connections left out as on the page, rule breaks red, cycles amber).
+On the page, *Export* copies whatever is open as Mermaid, or downloads it as SVG or PNG.
+
 **Editor link:** the diff card's "Open in editor" button follows `"editorUrl"` (default VS Code; e.g.
 `"idea://open?file={path}&line={line}"` for JetBrains). The default puts the repo's absolute local path in the
 page. For a page that will be published or shared, set `"editorUrl": ""`: the button goes away and so does the path.

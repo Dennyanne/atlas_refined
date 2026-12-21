@@ -225,7 +225,7 @@ svg#edges.hide{opacity:0}
 <div id="cap"><b id="capT"></b><span id="capM"></span><button id="openChg" type="button">Open changes</button></div>
 <div id="tl"><div id="lanes"><div class="lane" id="laneT"><span class="lbl">Claude</span><div id="tticks" class="ticks t" role="toolbar" aria-label="Claude turns"></div></div><div class="lane" id="laneC"><span class="lbl">Commits</span><div id="ticks" class="ticks" role="toolbar" aria-label="Commits"></div></div></div><button id="now" type="button" class="on" title="Back to the current code (Esc)">Now</button></div>
 <div id="diff" role="dialog" aria-label="Diff"><header><b id="diffT"></b><a id="diffEd" href="#" rel="noopener">Open in editor</a><button id="diffCp" type="button">Copy git command</button><button id="diffAsk" type="button">Ask</button><button class="x" id="diffX" type="button" aria-label="Close">×</button></header><pre id="diffB"></pre></div>
-<div id="ui"><button id="zout" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button><button id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button><select id="theme" aria-label="Colour theme" title="Colour theme (T)"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option><option value="pastel">Pastel</option><option value="blueprint">Blueprint</option><option value="neon">Neon</option></select><button id="srch" type="button" title="Search (Ctrl+K or /)">Search</button><button id="heat" type="button" title="Hotspots (H)" aria-pressed="false">Hotspots</button><button id="fit" type="button" title="Fit (0)">Fit</button><button id="tidy" type="button">Tidy</button><button id="reset" type="button">Close all</button></div>
+<div id="ui"><button id="zout" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button><button id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button><select id="theme" aria-label="Colour theme" title="Colour theme (T)"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option><option value="pastel">Pastel</option><option value="blueprint">Blueprint</option><option value="neon">Neon</option></select><button id="xport" type="button" title="Export what is open now">Export</button><button id="srch" type="button" title="Search (Ctrl+K or /)">Search</button><button id="heat" type="button" title="Hotspots (H)" aria-pressed="false">Hotspots</button><button id="fit" type="button" title="Fit (0)">Fit</button><button id="tidy" type="button">Tidy</button><button id="reset" type="button">Close all</button></div>
 <script>const DATA=/*__DATA__*/null</script>
 <script src="https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js"></script>
 <script>
@@ -1035,6 +1035,84 @@ addEventListener("keydown", (ev) => {
   if (ev.key === "i" || ev.key === "I") { if (impact) setImpact(null); else if (sel) setImpact(sel); }
   if (ev.key === "Escape" && impact) setImpact(null);
 });
+// Export what is open now: Mermaid text (open boxes become subgraphs, arrows keep their labels; rule breaks red,
+// cycles amber) to paste into a README, or an SVG / PNG picture of the map as drawn, colours included.
+function mermaidNow() {
+  const ids = new Map(), mid = (id) => ids.get(id) || ids.set(id, "n" + ids.size).get(id);
+  const q = (t) => '"' + String(t).replace(/"/g, "#quot;") + '"';
+  const lines = ["flowchart LR"];
+  (function walk(id, ind) {
+    for (const c of kids.get(id) || []) {
+      if (!pos.has(c)) continue;
+      const n = N.get(c), name = q(n.kind === "file" ? n.path : n.name);
+      if (isOpen(c)) { lines.push(`${ind}subgraph ${mid(c)}[${name}]`); walk(c, ind + "  "); lines.push(`${ind}end`); }
+      else lines.push(`${ind}${mid(c)}${n.kind === "actor" ? `([${name}])` : n.kind === "datastore" || n.kind === "table" ? `[(${name})]` : `[${name}]`}`);
+    }
+  })(D.root, "  ");
+  const red = [], amber = []; let i = 0;
+  for (const e of visibleEdges()) {
+    const lab = [...e.l].slice(0, 2).join(" · ");
+    for (const [a, b, on] of [[e.a, e.b, e.ab], [e.b, e.a, e.ba]]) if (on) {
+      lines.push(`  ${mid(a)} -->${lab ? `|${q(lab)}|` : ""} ${mid(b)}`);
+      if (e.bad) red.push(i); else if (e.cyc) amber.push(i); i++;
+    }
+  }
+  if (red.length) lines.push(`  linkStyle ${red.join(",")} stroke:#d4475c,stroke-width:2px`);
+  if (amber.length) lines.push(`  linkStyle ${amber.join(",")} stroke:#d98a00,stroke-width:2px`);
+  return lines.join("\n") + "\n";
+}
+function svgNow() {
+  const root = pos.get(D.root), pad = 24, cs = (el) => getComputedStyle(el), bg = cs(document.body).backgroundColor;
+  const X = root.x - pad, Y = root.y - pad, W = root.w + pad * 2, H = root.h + pad * 2;
+  const fit = (t, w, px) => { const max = Math.max(3, Math.floor(w / (px * 0.56))); return t.length > max ? t.slice(0, max - 1) + "…" : t; };
+  let boxes = "";
+  const order = [...pos.keys()].filter((id) => id !== D.root && els.has(id)).sort((a, b) => chains.get(a).length - chains.get(b).length);
+  for (const id of order) {
+    const r = pos.get(id), el = els.get(id), st = cs(el), n = N.get(id);
+    if (st.display === "none" || +st.opacity === 0) continue;
+    const name = el.querySelector("b"), sum = el.querySelector(".s");
+    const rad = parseFloat(st.borderTopLeftRadius) || 0, bw = parseFloat(st.borderTopWidth) || 0;
+    boxes += `<g opacity="${st.opacity}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="${Math.min(rad, r.h / 2)}" fill="${st.backgroundColor}" stroke="${bw ? st.borderTopColor : "none"}" stroke-width="${bw}"${st.borderTopStyle === "dashed" ? ' stroke-dasharray="5 4"' : ""}/>`;
+    if (n.kind === "table") boxes += `<text x="${r.x + 10}" y="${r.y + 20}" font-size="13" font-weight="600" fill="${st.color}">${esc(fit(n.name, r.w - 20, 13))}</text>`;
+    else if (name) {
+      const ns = cs(name), size = parseFloat(ns.fontSize) || 14, open = isOpen(id);
+      boxes += `<text x="${r.x + 14}" y="${r.y + (open ? 26 : 22)}" font-size="${size}" font-weight="${ns.fontWeight}" fill="${ns.color}" font-family="${esc(ns.fontFamily)}">${esc(fit(name.textContent, r.w - 28, size))}</text>`;
+      if (sum && sum.textContent) { const ss = cs(sum), sz = parseFloat(ss.fontSize) || 12; boxes += open ? `<text x="${r.x + 22 + name.textContent.length * size * 0.56}" y="${r.y + 26}" font-size="${sz}" fill="${ss.color}">${esc(fit(sum.textContent, r.w - 40 - name.textContent.length * size * 0.56, sz))}</text>` : `<text x="${r.x + 14}" y="${r.y + 42}" font-size="${sz}" fill="${ss.color}">${esc(fit(sum.textContent, r.w - 28, sz))}</text>`; }
+    }
+    boxes += "</g>";
+  }
+  // the arrows as drawn, with each element's computed colours written onto it
+  const copy = svg.cloneNode(true), live = [svg, ...svg.querySelectorAll("*")], dup = [copy, ...copy.querySelectorAll("*")];
+  live.forEach((el, k) => {
+    if (k === 0) return; const st = cs(el), d = dup[k];
+    for (const a of ["fill", "stroke", "stroke-width", "stroke-opacity", "fill-opacity", "stroke-dasharray", "opacity", "font-size", "font-weight", "font-family"]) { const v = st.getPropertyValue(a); if (v && v !== "normal") d.setAttribute(a, v); }
+    d.removeAttribute("class");
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${X} ${Y} ${W} ${H}" width="${W}" height="${H}" font-family="Inter,system-ui,sans-serif"><rect x="${X}" y="${Y}" width="${W}" height="${H}" fill="${bg}"/>${boxes}${copy.innerHTML}</svg>`;
+}
+function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+const fileBase = () => (D.name || "atlas").replace(/[^\w.-]+/g, "-").toLowerCase() + "-atlas";
+async function exportAs(kind) {
+  if (kind === "mmd") { try { await navigator.clipboard.writeText(mermaidNow()); flash("Copied Mermaid. Paste it into a README or a doc."); } catch { download(fileBase() + ".mmd", new Blob([mermaidNow()], { type: "text/plain" })); } return; }
+  const text = svgNow();
+  if (kind === "svg") { download(fileBase() + ".svg", new Blob([text], { type: "image/svg+xml" })); return; }
+  const img = new Image(), url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+  img.onload = () => {
+    const c = document.createElement("canvas"), k = Math.min(2, 8000 / Math.max(img.width, img.height)); c.width = img.width * k; c.height = img.height * k;
+    const g = c.getContext("2d"); g.scale(k, k); g.drawImage(img, 0, 0); URL.revokeObjectURL(url);
+    c.toBlob((b) => (b ? download(fileBase() + ".png", b) : flash("Couldn't make the picture here.")), "image/png");
+  };
+  img.onerror = () => flash("Couldn't make the picture here.");
+  img.src = url;
+}
+document.getElementById("xport").onclick = (ev) => {
+  const btn = (label, act) => `<button type="button" role="menuitem" data-act="${act}">${label}</button>`;
+  menu.innerHTML = `<div class="h">Export what is open</div>` + btn("Copy as Mermaid", "x-mmd") + btn("Download SVG", "x-svg") + btn("Download PNG", "x-png");
+  menu.dataset.id = ""; menu.classList.add("on");
+  const r = ev.currentTarget.getBoundingClientRect();
+  menu.style.left = Math.min(r.left, innerWidth - menu.offsetWidth - 8) + "px"; menu.style.top = r.top - menu.offsetHeight - 8 + "px";
+  menu.querySelector("button")?.focus();
+};
 function openMenu(id, x, y) {
   const btn = (label, act) => `<button type="button" role="menuitem" data-act="${act}">${label}</button>`;
   const changed = chg?.has(id), isFile = N.get(id).kind === "file";
@@ -1052,6 +1130,7 @@ stage.addEventListener("contextmenu", (ev) => {
 menu.addEventListener("click", async (ev) => {
   if (ev.target.closest("a")) { hideMenu(); return; } // "Open flow": the link opens it
   const act = ev.target.closest("button")?.dataset.act; if (!act) return;
+  if (act.startsWith("x-")) { hideMenu(); exportAs(act.slice(2)); return; }
   const id = menu.dataset.id; hideMenu();
   if (act === "copy") {
     const files = under(id).filter((x) => x.kind === "file").map((f) => f.path);

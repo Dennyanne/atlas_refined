@@ -1341,6 +1341,48 @@ if (rules.length) console.log(violations.length ? `rule violations (${violations
   return `${name(v.s)} -> ${name(v.t)}  (${r.to ? `${r.from} must not use ${r.to}` : `${r.from} may only use ${r.only.join(", ")}`}${r.why ? ": " + r.why : ""})`;
 }).join("\n  ") + (violations.length > 20 ? `\n  …and ${violations.length - 20} more` : "") : `rules: ${rules.length}, no violations`);
 if (args.includes("--check") && violations.length) process.exitCode = 1;
+// --mermaid FILE: the map down to groups as a Mermaid flowchart, for a README or docs kept up to date in CI.
+// Containers become subgraphs, groups and outside services become nodes, file arrows roll up to them; within a box,
+// connections under 15% of its strongest are left out, as on the page. Rule breaks are red, cycles amber.
+if (argVal("--mermaid")) {
+  const kidsOf = new Map();
+  for (const n of nodes.values()) if (n.parent && n.kind !== "file" && n.kind !== "table") (kidsOf.get(n.parent) || kidsOf.set(n.parent, []).get(n.parent)).push(n.id);
+  const leafKinds = new Set(["group", "datastore", "external", "actor"]);
+  const isLeaf = (id) => leafKinds.has(nodes.get(id).kind) || !(kidsOf.get(id) || []).length;
+  const leafOf = (id) => { const c = []; for (let n = nodes.get(id); n; n = nodes.get(n.parent)) c.unshift(n.id); return c.find((x) => x !== model.root.id && isLeaf(x)) || null; };
+  const ids = new Map(), mid = (id) => ids.get(id) || ids.set(id, "n" + ids.size).get(id);
+  const q = (t) => '"' + String(t).replace(/"/g, "#quot;") + '"';
+  const lines = ["flowchart LR"];
+  (function walk(id, ind) {
+    for (const c of kidsOf.get(id) || []) {
+      const n = nodes.get(c);
+      if (!isLeaf(c)) { lines.push(`${ind}subgraph ${mid(c)}[${q(n.name)}]`); walk(c, ind + "  "); lines.push(`${ind}end`); }
+      else lines.push(`${ind}${mid(c)}${n.kind === "actor" ? `([${q(n.name)}])` : n.kind === "datastore" ? `[(${q(n.name)})]` : `[${q(n.name)}]`}`);
+    }
+  })(model.root.id, "  ");
+  const badPair = new Set(violations.map((v) => leafOf(v.s) + ">" + leafOf(v.t)));
+  const inCycle = new Map(cycles.flatMap((c, i) => c.map((g) => [leafOf(g), i])));
+  const agg = new Map();
+  for (const e of fileEdges.values()) {
+    const a = leafOf(e.s), b = leafOf(e.t); if (!a || !b || a === b) continue;
+    const v = agg.get(a + ">" + b) || agg.set(a + ">" + b, { a, b, w: 0, l: new Set() }).get(a + ">" + b); v.w += e.w; e.labels.forEach((x) => v.l.add(x));
+  }
+  const top = new Map();
+  for (const v of agg.values()) { const p = nodes.get(v.a).parent; top.set(p, Math.max(top.get(p) || 0, v.w)); }
+  const red = [], amber = []; let i = 0;
+  for (const v of [...agg.values()].sort((x, y) => (x.a + x.b < y.a + y.b ? -1 : 1))) {
+    const bad = badPair.has(v.a + ">" + v.b), cyc = inCycle.has(v.a) && inCycle.get(v.a) === inCycle.get(v.b);
+    if (!bad && !cyc && v.w < (top.get(nodes.get(v.a).parent) || 0) * 0.15) continue;
+    const lab = [...v.l].slice(0, 2).join(" · ");
+    lines.push(`  ${mid(v.a)} -->${lab ? `|${q(lab)}|` : ""} ${mid(v.b)}`);
+    if (bad) red.push(i); else if (cyc) amber.push(i); i++;
+  }
+  if (red.length) lines.push(`  linkStyle ${red.join(",")} stroke:#d4475c,stroke-width:2px`);
+  if (amber.length) lines.push(`  linkStyle ${amber.join(",")} stroke:#d98a00,stroke-width:2px`);
+  const mm = path.resolve(argVal("--mermaid"));
+  fs.mkdirSync(path.dirname(mm), { recursive: true }); fs.writeFileSync(mm, lines.join("\n") + "\n");
+  console.log(`mermaid: ${ids.size} boxes, ${i} arrows -> ${mm}`);
+}
 console.log(source ? `source for Ask: ${source.full} files in full, ${source.outl} as outlines, ${source.kb} KB${redact.count ? `, ${redact.count} secret-looking values masked` : ""}` : "source for Ask: off");
 if (args.includes("--summary")) {
   // connections between groups (files rolled up), strongest first: the check that the grouping tells a true story

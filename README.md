@@ -40,6 +40,10 @@ Every box whose code uses it lights up: orange where it uses it directly, pale o
 other code, and the rest fades. The bar on top counts the files, and *Open them* opens just enough boxes to show them.
 It follows the arrows backwards, so it knows what the map knows: imports, the links in the model and foreign keys.
 
+**Take it elsewhere.** *Export* turns what is open into Mermaid (copied, to paste into a README or a doc: open boxes
+become subgraphs, rule breaks stay red and cycles amber), or downloads it as an SVG or PNG picture, colours and all.
+For docs kept current in CI, `build.mjs --mermaid docs/map.mmd` writes the map down to its groups.
+
 **See the database.** The datastore holds the real tables: columns, primary and foreign keys, and arrows from
 the code that uses each table. Reads Drizzle, JPA `@Entity`, SQL `CREATE TABLE`, Prisma, and Ecto schemas and
 migrations, and `CREATE TABLE` in JS and Python strings (apps that create their tables from code). Raw SQL in JS,
