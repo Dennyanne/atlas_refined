@@ -40,3 +40,41 @@ test("in a git repo a tracked build/ folder is mapped, ignored output is not, an
   const paths = data.nodes.filter((n) => n.kind === "file").map((n) => n.path).sort();
   assert.deepEqual(paths, ["app.js", "build/pinned.js", "scripts/build/make.js"]);
 });
+
+function arrowsIn(t, files, packages) {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-git-manifests-"));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const model = { name: "Manifests", root: { id: "world", kind: "world", name: "Manifests", children: [
+    { id: "app", kind: "system", name: "App", paths: ["**"] },
+    { id: "outside", kind: "outside", name: "Outside", children: [{ id: "ext", kind: "external", name: "Package", detect: { packages } }] },
+  ] } };
+  for (const [file, text] of Object.entries({ ...files, ".atlas/model.json": JSON.stringify(model) })) {
+    fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    fs.writeFileSync(path.join(repo, file), text);
+  }
+  execFileSync("git", ["-C", repo, "init", "-q"]);
+  execFileSync(process.execPath, [build, path.join(repo, ".atlas/model.json"), "--no-history", "--no-source"], { stdio: "pipe" });
+  const data = JSON.parse(fs.readFileSync(path.join(repo, ".atlas/atlas.html"), "utf8").match(/const DATA=(.*?)<\/script>/s)[1]);
+  const name = new Map(data.nodes.map((n) => [n.id, n.path || n.id]));
+  return data.edges.map((e) => `${name.get(e.s)} -> ${name.get(e.t)}`).sort();
+}
+
+test("a Cargo.toml in an ignored folder doesn't make an outside crate part of the repo", (t) => {
+  assert.deepEqual(arrowsIn(t, {
+    ".gitignore": "target/\n",
+    "Cargo.toml": '[package]\nname = "shop"\n',
+    "src/main.rs": "mod cart;\nuse crate::cart::Cart;\nuse stripe::Client;\n",
+    "src/cart.rs": "pub struct Cart;\n",
+    "target/src/stripe/Cargo.toml": '[package]\nname = "stripe"\n',
+  }, ["stripe"]), ["src/main.rs -> ext", "src/main.rs -> src/cart.rs"]);
+});
+
+test("a go.mod in an ignored folder doesn't make an outside module part of the repo", (t) => {
+  assert.deepEqual(arrowsIn(t, {
+    ".gitignore": "cache/\n",
+    "go.mod": "module shop.dev/api\n",
+    "main.go": 'package main\n\nimport (\n\t"github.com/acme/mail"\n\t"shop.dev/api/orders"\n)\n\nfunc main() { mail.Send(orders.All()) }\n',
+    "orders/orders.go": "package orders\n\nfunc All() []string { return nil }\n",
+    "cache/mail/go.mod": "module github.com/acme/mail\n",
+  }, ["github.com/acme/mail"]), ["main.go -> ext", "main.go -> orders/orders.go"]);
+});

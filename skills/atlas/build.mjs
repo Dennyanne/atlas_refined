@@ -56,7 +56,8 @@ if (!listed) (function walk(dir) {
 })("");
 
 // 1. Files
-const packageJsons = repoFiles.filter((f) => path.basename(f) === "package.json");
+const manifests = (name) => repoFiles.filter((f) => path.basename(f) === name); // git's list, so ignored output is never read
+const packageJsons = manifests("package.json");
 const files = repoFiles.filter((rel) => { const name = path.basename(rel); return exts.includes(path.extname(name)) && !name.endsWith(".d.ts") && (!APEX_DIR[path.extname(name)] || isApex(rel)); });
 const fileSet = new Set(files);
 const src = new Map(files.map((f) => [f, fs.readFileSync(path.join(repo, f), "utf8")]));
@@ -253,19 +254,10 @@ function pyImports(f, text) {
 // `pub use x::*` is followed two levels. `mod` lines make no arrow: they say "contains", not "uses". Not read:
 // #[path], modules made by macros, and a [lib] or [[bin]] with its own name or path.
 const rsCrates = [];
-if (files.some((f) => langOf(f) === "rs")) (function find(dir) {
-  const entries = fs.readdirSync(path.join(repo, dir), { withFileTypes: true });
-  const dotnet = entries.some((e) => e.name.endsWith(".csproj")); // a .NET project builds into bin/ and obj/ beside it
-  for (const e of entries) {
-    const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (e.name.startsWith(".") || SKIP.includes(e.name) || (dotnet && (e.name === "bin" || e.name === "obj")) || exclude.some((r) => r.test(rel) || r.test(rel + "/"))) continue;
-    if (e.isDirectory()) find(rel);
-    else if (e.name === "Cargo.toml") {
-      const m = fs.readFileSync(path.join(repo, rel), "utf8").match(/^\[package\][^[]*?^name\s*=\s*"([^"]+)"/m);
-      if (m) rsCrates.push({ dir, name: m[1].replace(/-/g, "_") });
-    }
-  }
-})("");
+if (files.some((f) => langOf(f) === "rs")) for (const f of manifests("Cargo.toml")) {
+  const m = fs.readFileSync(path.join(repo, f), "utf8").match(/^\[package\][^[]*?^name\s*=\s*"([^"]+)"/m);
+  if (m) rsCrates.push({ dir: f.slice(0, -"/Cargo.toml".length), name: m[1].replace(/-/g, "_") });
+}
 rsCrates.sort((a, b) => b.dir.length - a.dir.length);
 const rsCrateOf = (f) => rsCrates.find((c) => !c.dir || f.startsWith(c.dir + "/"));
 const rsNames = new Set(rsCrates.map((c) => c.name));
@@ -361,16 +353,10 @@ function cppImports(f, text) {
 // its own package whose top-level names it uses. Methods aren't indexed: they're reached through values, not names.
 const goFiles = files.filter((f) => langOf(f) === "go");
 const goMods = []; // { mod, dir }
-if (goFiles.length) (function walk(dir) {
-  const entries = fs.readdirSync(path.join(repo, dir), { withFileTypes: true });
-  const dotnet = entries.some((e) => e.name.endsWith(".csproj")); // a .NET project builds into bin/ and obj/ beside it
-  for (const e of entries) {
-    const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (e.name.startsWith(".") || SKIP.includes(e.name) || (dotnet && (e.name === "bin" || e.name === "obj")) || exclude.some((r) => r.test(rel) || r.test(rel + "/"))) continue;
-    if (e.isDirectory()) walk(rel);
-    else if (e.name === "go.mod") { const m = fs.readFileSync(path.join(repo, rel), "utf8").match(/^module\s+"?([^\s"]+)"?/m); if (m) goMods.push({ mod: m[1], dir }); }
-  }
-})("");
+if (goFiles.length) for (const f of manifests("go.mod")) {
+  const m = fs.readFileSync(path.join(repo, f), "utf8").match(/^module\s+"?([^\s"]+)"?/m);
+  if (m) goMods.push({ mod: m[1], dir: f.slice(0, -"/go.mod".length) });
+}
 const goCode = (text) => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|`[^`]*`|'(?:\\.|[^'\\\n])*'/g, " ");
 function goNames(code) { // top-level funcs, types, vars and consts, including those in ( … ) blocks
   const names = new Set(), add = (list) => list.split(",").map((x) => x.trim()).forEach((x) => x && x !== "_" && names.add(x));
