@@ -5,6 +5,13 @@ update, so raise it with every release (see "Releasing" in the README).
 
 ## Unreleased
 
+- **Fix:** files with non-ASCII names (`café.js`) were missing from the history: git quoted their names, so no
+  change matched a file on the map. (#59, by kolinabir)
+- **Fix:** the history had no diffs when git config set `diff.noprefix`, other diff prefixes or an external diff
+  tool. (#60, by kolinabir)
+- **Faster Rust and Go builds:** `Cargo.toml` and `go.mod` are found in git's file list instead of a second walk of
+  the folder, so ignored output such as `target/` is never read. (#62, by nurhikam)
+
 ## 0.8.1 - 2026-12-27
 
 - **Fix:** hovering a box on the atlas page showed no card. Since 0.7.0 the card read a box's flows from a variable
