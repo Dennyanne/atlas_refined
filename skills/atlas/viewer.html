@@ -346,7 +346,6 @@ function renderNodes() {
       if (par && n.parent !== D.root) Object.assign(el.style, { left: par.x + 20 + "px", top: par.y + 50 + "px", width: r.w + "px", height: r.h + "px" });
     }
     const cg = chg?.get(id);
-  const fl = flowsOf(n).map((f) => `Flow: ${esc(f.title)}${f.stale ? " (out of date)" : ""}`).join("<br>");
     el.style.setProperty("--heat", cg ? Math.min(1, Math.log10(1 + cg.add + cg.del) / Math.log10(1 + chgMax)).toFixed(2) : 0);
     el.className = `n k-${n.kind}${cg ? " chg" : ""}${cg?.added ? " added" : ""}${isOpen(id) ? " open" : ""}${canOpen(id) && !isOpen(id) ? " can" : ""}${fresh ? " new" : ""}${sel === id ? " sel" : ""}`;
     el.style.zIndex = chains.get(id).length;
@@ -583,6 +582,7 @@ function showTip(id) {
   const how = canOpen(id) ? (isOpen(id) ? "Double-click to close" : "Double-click to open") : "";
   const cg = chg?.get(id);
   const cgHTML = cg ? `<div class="m">${[...cg.files.values()].slice(0, 8).map((f) => `${f.st === "A" ? "new " : f.st === "D" ? "deleted " : ""}${esc(f.p.split("/").pop())} +${f.add} −${f.del}`).join("<br>")}${cg.files.size > 8 ? `<br>…and ${cg.files.size - 8} more` : ""}</div>` : "";
+  const fl = flowsOf(n).map((f) => `Flow: ${esc(f.title)}${f.stale ? " (out of date)" : ""}`).join("<br>");
   tip.innerHTML = cgHTML ? `<b>${esc(n.name)}</b><div class="m">+${cg.add} −${cg.del} in ${cg.files.size} file${cg.files.size === 1 ? "" : "s"}${n.kind === "file" ? " · Double-click for the diff" : ""}</div>${cgHTML}` : `<b>${esc(n.name)}</b>${n.summary ? `<p>${esc(n.summary)}</p>` : ""}${where || meta || how ? `<div class="m">${[meta, how].filter(Boolean).map(esc).join(" · ")}</div>${where}` : ""}${fl ? `<div class="m">${fl}</div>` : ""}`;
   tip.classList.add("on");
 }
