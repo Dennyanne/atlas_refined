@@ -1482,7 +1482,8 @@ for (const x of externals) if (!usedExternal.has(x.id)) warnings.push(`outside s
 // 6b. History: the last N commits (first parent), each change placed on the map, arrows that appeared or went away,
 // and the diffs in a side file the page loads only when asked. Off with --no-history; --commits N, --since DATE.
 const argVal = (k) => { const i = args.indexOf(k); return i > -1 ? args[i + 1] : null; };
-const git = (a, input) => { const r = spawnSync("git", ["-C", repo, ...a], { input, maxBuffer: 1 << 30 }); return r.status === 0 ? r.stdout : null; };
+// core.quotepath=false: otherwise --numstat and diff headers print "caf\303\251.js", which matches no file on the map.
+const git = (a, input) => { const r = spawnSync("git", ["-C", repo, "-c", "core.quotepath=false", ...a], { input, maxBuffer: 1 << 30 }); return r.status === 0 ? r.stdout : null; };
 let history = null;
 const diffs = {};
 if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
