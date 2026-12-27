@@ -5,6 +5,11 @@ update, so raise it with every release (see "Releasing" in the README).
 
 ## Unreleased
 
+## 0.8.1 - 2026-12-27
+
+- **Fix:** hovering a box on the atlas page showed no card. Since 0.7.0 the card read a box's flows from a variable
+  that only existed in the drawing code, so every hover threw `fl is not defined`. (#61, by nurhikam)
+
 ## 0.8.0 - 2026-12-23
 
 - **Elixir.** Arrows from `alias`, `import`, `use`, `require`, `%Struct{}` and `Mod.fun()`, matched to each
