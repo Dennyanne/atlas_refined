@@ -11,7 +11,7 @@ box in place, arrows attach to the deepest open box, and arrows leaving an open 
 its border. Hovering shows one line. Your job is the **meaning**. The builder works out the **facts**.
 
 Files in this skill's folder (the base directory shown when this skill loads):
-- `build.mjs`: scans the repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, PHP, Elixir, C#, and Apex classes/triggers and Lightning Web
+- `build.mjs`: scans the repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, PHP, Elixir, C#, Swift, and Apex classes/triggers and Lightning Web
   Components for Salesforce DX), places every file in your groups, derives arrows
   from real imports, detects outside services, and writes `atlas.html` + `index.json` beside the model.
 - `viewer.html`: the page. **Don't restyle or edit it** for a single repo.
@@ -210,6 +210,33 @@ is skipped. Not read: razor/cshtml, source generators, EF Core mappings (`[Table
 `extension` blocks, attributes on lambdas, methods called bare through a `global using static`, and nested types
 reached through a base class. With no `.csproj` at all, a namespace that holds one of the repo's types counts as the
 repo's. Good `exclude` entries: `"**/*.Designer.cs"`, `"**/*.g.cs"`.
+
+**Swift:** modules are SwiftPM targets, read from each `Package.swift` as text and never run (`.target`,
+`.executableTarget`, `.testTarget`, `.macro`, `.plugin`: their `path:`, else their folder in the first of `Sources`,
+`Source`, `src`, `srcs` the package has, with tests in `Tests` first and plugins in `Plugins`), and outside every
+target, the first folder below the one that holds the `.xcodeproj` (below the repo root when there is none, as with a
+gitignored XcodeGen or Tuist project): `MyApp/`, `MyAppTests/`. Files a package's targets don't take (a script, an
+example) are no module: they see only their own folder. A module is named like its target or folder with other
+characters as `_` (`My-Lib` is `My_Lib`, `3D` is `_D`), and modules of the same name in two packages or projects stay
+apart. A file links to the files that declare the types it names and the top-level functions it calls: in its own module
+(no import needed), then in the modules it imports (`import Core`, `@testable import MyApp`, `import struct Core.Plan`,
+and what those modules `@_exported import`), and by qualified name (`Core.Plan`; a type named like its module hides the
+module, as in Swift). `extension Plan` links to the file that declares `Plan`, and a type declared in an extension
+(`extension Editor { struct Toolbar {} }`) is found as `Editor.Toolbar`, and as `Toolbar` inside `Editor` and its
+extensions, before any other `Toolbar`. A `private` or `fileprivate` top-level declaration stays in its file, and a name
+a file declares itself (a nested type, a member, a generic parameter) makes no arrow. An import of a module the repo
+doesn't have is outside, named as written: `"packages": ["Alamofire", "FoundationModels"]`. Comments, strings
+(multi-line and raw), regex literals (`#/…/#`), import lines and `#if` conditions make no arrow; the code in an
+interpolation does. `.swift` files in a `.docc` catalog or a playground declare nothing, and `Pods/` and `Carthage/` are
+always skipped (in every language). A file summary is the comment that opens the file (usually the first type's `///`),
+below the header Xcode writes into a new file ("Created by …") and licence blocks, past `// MARK:` lines and tool
+directives (`// swiftlint:disable`, `// swiftformat:`, `// periphery:`); a generator's banner ("Generated using
+Sourcery", "DO NOT EDIT") is no summary. Not read: an Xcode target whose module isn't its folder (one target over
+several folders, or several in one), manifests that compute their targets, a target's `sources:` and `exclude:`, members
+added in extensions, declarations made by macros, regex literals between bare slashes (`/\d+/`), calls into the repo's C
+targets, module names with letters outside ASCII, and types that are only inferred (`let x = make()` doesn't name the
+type `make()` returns). A repo type named like an SDK type (`List`, `App`) also gets arrows from uses of the SDK type.
+Good `exclude` entries: `"**/*Tests/**"`, `"**/*.docc/**"`.
 
 **Salesforce DX:** each package directory in `sfdx-project.json` (`force-app`, `2gp-packages/<name>`, …) is one
 Apex namespace. A class links to the classes in its own namespace whose names it uses. LWC `c/…` and

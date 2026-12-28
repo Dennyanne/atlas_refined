@@ -114,8 +114,8 @@ path to the page.
 /plugin install atlas@atlas
 ```
 
-Then run `/atlas` in any repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, PHP, Elixir, C#, Salesforce Apex
-and LWC), and `/flow` to follow one path through it. Run `/atlas` again later to refresh the map and history.
+Then run `/atlas` in any repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, PHP, Elixir, C#, Swift, Salesforce
+Apex and LWC), and `/flow` to follow one path through it. Run `/atlas` again later to refresh the map and history.
 
 Installing the plugin also turns on the Claude row. Start a new session afterwards, because hooks load when a
 session starts. From then on, each turn that changes code in a repo with an atlas (`.atlas/model.json`) is
@@ -218,6 +218,7 @@ Arrows come from the code itself, not from guesses. For each language:
 | PHP | `use` lines, names in the same namespace, fully qualified names, `require` / `include` paths | class docblocks and WordPress plugin headers as summaries |
 | Elixir | `alias` / `import` / `use` / `require`, `%Struct{}` and `Mod.fun()` calls, matched to each `defmodule`; remote components in HEEx; colocated and `embed_templates` templates | Ecto schemas and migrations; `@moduledoc` summaries |
 | C# | type names, matched to each declaration by namespace: the file's own namespace and the ones above it, `using` / `using static` / aliases, global usings (in code, `<Using>` in the `.csproj` and `Directory.Build.props`), qualified names; `[Audit]` → `AuditAttribute`; extension method calls | raw SQL in strings; `/// <summary>` summaries |
+| Swift | type names and top-level function calls, matched to each declaration by module: SwiftPM targets (read from `Package.swift`, never run) and the folders beside an `.xcodeproj` (below the repo root when there is none); the file's own module, then `import` / `@testable import` and what those modules `@_exported import`, qualified names (`Core.Plan`); `extension Plan`; types declared in extensions (`Editor.Toolbar`) | summaries from the comment that opens the file, usually a `///`, below Xcode's file header and licence blocks |
 | Salesforce | Apex classes per package directory; LWC `c/…` and `@salesforce/apex/…` imports | |
 
 Outside services (Stripe, an AI API, a WordPress core class) are matched by the packages, hosts or text you list in
