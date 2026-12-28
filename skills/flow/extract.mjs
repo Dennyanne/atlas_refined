@@ -86,7 +86,7 @@ const typeLine = (N, sw) => new RegExp(`^\\s*${sw ? SW_ATTRS : ""}(export\\s+)?(
 // A Swift computed property: `var total: Int {`, after attributes and modifiers (and not a `{` in a trailing comment)
 const swProperty = (N) => new RegExp(`^\\s*${SW_ATTRS}((public|internal|fileprivate|private|open|package|static|class|final|override|lazy|nonisolated)(\\([^)]*\\))?\\s+)*(var|let)\\s+${N}\\s*:[^={]*\\{`);
 
-function declLine(line, name, py, sw = false) {
+function declLine(line, name, py, sw = false, rs = false) {
   const N = esc(name);
   if (py) return new RegExp(`^\\s*(async\\s+)?(def|class)\\s+${N}\\b`).test(line);
   if (CONTROL.test(line) || /^\s*(\*|\/\*|\/\/|#(?!\[))/.test(line)) return false; // control flow, or a comment
@@ -104,6 +104,7 @@ function declLine(line, name, py, sw = false) {
   const m = line.match(new RegExp(`^(.*?)(?<![\\w$.])${N}\\s*(<[^()]*>)?\\s*\\(`));
   if (!m) return false;
   const before = m[1];
+  if (rs && /::\s*$/.test(before)) return false; // Rust: "Type::new()" ending a body is a call (C++ "void Foo::bar(" is a definition)
   if (/[=.;,(!&|?+\-]\s*$|->\s*$|\bnew\s+$|\breturn\b|=>/.test(before)) return false;
   if (!before.trim() && /^\s*[a-z_$][\w$]*\s*\(/.test(line) && !/\)\s*(\{|:|throws\b)/.test(line) && !/\(\s*$|,\s*$/.test(line)) return false; // "name(…);" at the start of a line is a call
   // what follows the parameter list tells a call ("x(…);", "x(…))", "x(…).y") from a declaration ("x(…) {", ": T", "throws")
@@ -275,7 +276,7 @@ export function extract(repo, ref) {
     let hits = 0; s = -1;
     for (const [a, b, col] of ranges.length ? ranges : [[lo, hi]]) {
       for (let i = a; i <= b && s < 0; i++) {
-        if (!declLine(col ? lines[i].slice(col) : lines[i], r.name, py, sw)) continue;
+        if (!declLine(col ? lines[i].slice(col) : lines[i], r.name, py, sw, lang === "rs")) continue;
         if (r.goRecv && !r.goRecv.test(lines[i])) continue;
         if (++hits === r.nth) s = i;
       }

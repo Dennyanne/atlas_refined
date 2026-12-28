@@ -541,3 +541,12 @@ test("the example flow builds against the Shelf demo", () => {
     assert.ok(fs.existsSync(path.join(dir, ".atlas", "flows", "borrow", "index.html")));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("a Rust path call that ends a body (Type::new() in impl Default) is no declaration of new", () => {
+  const repo = repoWith({
+    "builder.rs": "pub struct Builder { n: u8 }\n\nimpl Default for Builder {\n    fn default() -> Builder {\n        Builder::new()\n    }\n}\n\nimpl Builder {\n    pub fn new() -> Builder {\n        Builder { n: 0 }\n    }\n}\n\nfn make() -> Builder {\n    Builder::new()\n}\n",
+  });
+  assert.equal(extract(repo, "builder.rs#Builder.new").line, 10, "the fn in the second impl block, not the call in the first");
+  assert.equal(extract(repo, "builder.rs#new").line, 10, "the fn, not the Builder::new() call before it");
+  fs.rmSync(repo, { recursive: true, force: true });
+});
