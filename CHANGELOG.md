@@ -5,6 +5,16 @@ update, so raise it with every release (see "Releasing" in the README).
 
 ## Unreleased
 
+- **Swift.** Arrows from type names and top-level function calls, matched to each declaration by module: SwiftPM
+  targets (read from `Package.swift` as text, never run) and the folders beside an `.xcodeproj`. A file sees its own
+  module, then what it imports (`import`, `@testable import`, `import struct Core.Plan`, and what those modules
+  `@_exported import`), and qualified names (`Core.Plan`). `extension Plan` links to `Plan`, and types declared in
+  extensions are found as `Editor.Toolbar`. Summaries come from the comment that opens the file, below Xcode's header
+  and licence blocks. `Carthage/` is now always skipped, like `Pods/`. (#58, by edward-kim-dev)
+- **/flow:** Swift protocols, actors, extensions and computed properties are declarations. `Type.name` looks in the
+  type's block in code, not in a comment or a string that names it, and for Swift and Rust in every block of the type
+  (extensions, `impl` blocks). A Rust call like `Type::new()` that ends a body is no longer taken for a declaration.
+  (#58, by edward-kim-dev)
 - **Fix:** files with non-ASCII names (`café.js`) were missing from the history: git quoted their names, so no
   change matched a file on the map. (#59, by kolinabir)
 - **Fix:** the history had no diffs when git config set `diff.noprefix`, other diff prefixes or an external diff
