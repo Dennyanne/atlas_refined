@@ -325,6 +325,7 @@ Thank you to everyone whose pull request made it in:
 <a href="https://github.com/rafiferdos" title="rafiferdos"><img src="https://github.com/rafiferdos.png?size=96" width="48" height="48" alt="rafiferdos"></a>
 <a href="https://github.com/nurhikam" title="nurhikam"><img src="https://github.com/nurhikam.png?size=96" width="48" height="48" alt="nurhikam"></a>
 <a href="https://github.com/kolinabir" title="kolinabir"><img src="https://github.com/kolinabir.png?size=96" width="48" height="48" alt="kolinabir"></a>
+<a href="https://github.com/edward-kim-dev" title="edward-kim-dev"><img src="https://github.com/edward-kim-dev.png?size=96" width="48" height="48" alt="edward-kim-dev"></a>
 </p>
 
 - [@vpatel85](https://github.com/vpatel85): [#6](https://github.com/papapitufo/atlas/pull/6) Keep $ patterns in page data as plain text · [#39](https://github.com/papapitufo/atlas/pull/39) Read Groovy files like Java and Kotlin
@@ -345,6 +346,7 @@ Thank you to everyone whose pull request made it in:
 - [@rafiferdos](https://github.com/rafiferdos): [#55](https://github.com/papapitufo/atlas/pull/55) Python, Java and Kotlin: imports with a comment or alias after them make arrows
 - [@nurhikam](https://github.com/nurhikam): [#61](https://github.com/papapitufo/atlas/pull/61) Show the hover card again · [#62](https://github.com/papapitufo/atlas/pull/62) Rust and Go: find manifests in git's file list
 - [@kolinabir](https://github.com/kolinabir): [#59](https://github.com/papapitufo/atlas/pull/59) Keep files with non-ASCII names in the history · [#60](https://github.com/papapitufo/atlas/pull/60) Keep the history's diffs when git config changes the patch format
+- [@edward-kim-dev](https://github.com/edward-kim-dev): [#58](https://github.com/papapitufo/atlas/pull/58) Swift: arrows by module (SwiftPM targets, Xcode folders), /// summaries, Swift declarations in /flow
 <!-- contributors:end -->
 
 Every merged pull request gets its author a place here, kept up to date by a workflow after each merge. Changes also
