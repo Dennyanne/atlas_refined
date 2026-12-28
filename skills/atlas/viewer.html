@@ -730,8 +730,11 @@ async function showDiff(path) {
     const c = byH.get(h), patch = data[h]?.[path];
     html += `<div class="cm">${c.ra ? `${esc(c.a || "Claude")} · ${esc(fmtWhen(c.d))}` : esc(c.sh)} · ${esc(c.s)}</div>`;
     if (!patch) { html += `<div class="hk">(not stored: too large, or past the diff cap)</div>`; continue; }
+    // Inside a hunk, "--- " can be a removed SQL comment and "+++ " an added increment.
+    let inHunk = false;
     for (const line of patch.split("\n")) {
-      if (/^(diff --git|index |--- |\+\+\+ |similarity|rename |new file|deleted file)/.test(line)) continue;
+      if (line.startsWith("@@")) inHunk = true;
+      if (!inHunk && /^(diff --git|index |--- |\+\+\+ |similarity|rename |new file|deleted file)/.test(line)) continue;
       const cls = line.startsWith("@@") ? "hk" : line.startsWith("+") ? "ad" : line.startsWith("-") ? "rm" : "";
       html += `<div${cls ? ` class="${cls}"` : ""}>${esc(line) || " "}</div>`;
     }

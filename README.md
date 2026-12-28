@@ -40,6 +40,8 @@ rebuilds itself after each turn. Your prompts stay inside `.git/atlas/`, so they
 then open it in your editor at the changed line (VS Code by default; set `editorUrl` in the model), copy the
 `git` command, or ask Claude about it. `"editorUrl": ""` hides that button and keeps your local path out of the page.
 
+The card hides Git's file headers. A line like `--- old note` in a change can be a removed SQL comment.
+
 ![Diff card for one file](docs/diff.png)
 
 **Ask Claude.** Right-click any box: *Explain this*, *How does it connect?*, *What's risky here?*, or your own
