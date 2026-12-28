@@ -5,6 +5,8 @@ update, so raise it with every release (see "Releasing" in the README).
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-27
+
 - **Swift.** Arrows from type names and top-level function calls, matched to each declaration by module: SwiftPM
   targets (read from `Package.swift` as text, never run) and the folders beside an `.xcodeproj`. A file sees its own
   module, then what it imports (`import`, `@testable import`, `import struct Core.Plan`, and what those modules
