@@ -88,7 +88,8 @@ to the page instead. A flow works with or without an atlas; with one, Claude reu
 - **Numbered arrows** are the calls and replies, in the order they happen. Click a number to see its payload: the real
   shape from the code (the JSON, the SQL, the event, the prompt), with this example's values.
 - **← →** step through the flow. A dot carries the data along each arrow.
-- **Click a box** to see what it does in this flow, its files, and the bodies of the functions behind it.
+- **Click a box** to see what it does in this flow, its files, and the bodies of the functions behind it. Long
+  lines wrap, indented past where the line starts.
 - **Dashed boxes** are pieces that should exist and don't, and dotted arrows are steps that only happen sometimes.
   Drag boxes to rearrange them; *Reset layout* puts them back.
 
