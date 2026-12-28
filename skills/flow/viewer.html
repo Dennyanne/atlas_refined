@@ -70,6 +70,11 @@ svg.dim .edge:not(.lit):not(.on),svg.dim .node:not(.lit):not(.sel),svg.dim .cont
 .edge.lit .chip{stroke-width:2}.edge.lit.out .chip{stroke:var(--hot)}.edge.lit.in .chip{stroke:var(--in)}
 #side{position:fixed;top:0;right:0;bottom:0;width:var(--pw);display:flex;flex-direction:column;background:var(--card);border-left:1px solid var(--line);box-shadow:-10px 0 40px rgba(0,0,0,.25);z-index:5;transform:translateX(105%);transition:transform .2s}
 body.open #side{transform:none}
+/* drag the panel's left edge to resize it; double-click puts the width back */
+#grip{position:absolute;left:-6px;top:0;bottom:0;width:12px;cursor:ew-resize;touch-action:none;z-index:1}
+#grip::after{content:"";position:absolute;left:4px;top:50%;width:4px;height:56px;margin-top:-28px;border-radius:2px;background:var(--mute)}
+#grip:hover::after,#grip:focus-visible::after,body.sizing #grip::after{background:var(--hot)}#grip:focus{outline:none}
+body.sizing{user-select:none;cursor:ew-resize}body.sizing main,body.sizing #side{transition:none}
 #side header{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
 #side h2{margin:0;font:600 17px/1.25 Inter,sans-serif;flex:1}
 #side h2 small{display:block;font-weight:400;color:var(--mute);font-size:13px;margin-top:2px}
@@ -102,6 +107,7 @@ pre .k{color:var(--llm)}pre .c{color:var(--mute);font-style:italic}pre .s{color:
 </main>
 
 <aside id="side" aria-label="Details">
+ <div id="grip" role="separator" aria-orientation="vertical" aria-label="Panel width" tabindex="0" title="Drag to resize, double-click to reset"></div>
  <header>
   <button id="prev" type="button" aria-label="Previous step">←</button>
   <h2 id="ptitle"></h2>
@@ -258,6 +264,20 @@ const showNode=k=>{const n=nodes[k],c=(F.code||{})[k];sel={node:k};render();open
   c.fns.map((f,j)=>`<details data-j="${j}"><summary><b>${esc(f.name)}${/^lines /.test(f.name)?"":"()"}</b> <span>${esc(f.file.split("/").pop())}:${f.line} · ${f.lines} lines</span></summary><pre></pre></details>`).join(""):""));
  $("body").querySelectorAll("details").forEach(d=>d.addEventListener("toggle",()=>{const p=d.querySelector("pre"),f=c.fns[+d.dataset.j];if(d.open&&!p.dataset.done){p.innerHTML=hl(f.code,f.lang);p.dataset.done=1}}))};
 $("close").onclick=close;
+// panel width: remembered for every flow in this browser
+const PW="flow-panel-width",root=document.documentElement,grip=$("grip"),side=$("side");
+const fitW=w=>Math.round(Math.max(Math.min(320,innerWidth),Math.min(w,innerWidth-(innerWidth>700?60:0))));
+let want=0;try{want=+localStorage.getItem(PW)||0}catch(e){}
+const setW=(w,keep)=>{if(w)root.style.setProperty("--pw",fitW(w)+"px");else root.style.removeProperty("--pw");
+ if(keep){want=w?fitW(w):0;try{want?localStorage.setItem(PW,want):localStorage.removeItem(PW)}catch(e){}}};
+setW(want);addEventListener("resize",()=>setW(want));
+let sizing=null;
+grip.addEventListener("pointerdown",ev=>{if(ev.button>0)return;sizing={id:ev.pointerId,dx:side.getBoundingClientRect().left-ev.clientX,x:ev.clientX,w:0};grip.setPointerCapture(ev.pointerId);document.body.classList.add("sizing")});
+grip.addEventListener("pointermove",ev=>{if(sizing?.id!==ev.pointerId||(!sizing.w&&Math.abs(ev.clientX-sizing.x)<3))return;sizing.w=root.clientWidth-ev.clientX-sizing.dx;setW(sizing.w)});
+const sized=()=>{if(!sizing)return;const w=sizing.w;sizing=null;document.body.classList.remove("sizing");if(w)setW(w,true)};
+for(const t of["pointerup","pointercancel","lostpointercapture"])grip.addEventListener(t,sized);
+grip.addEventListener("dblclick",()=>setW(0,true));
+grip.addEventListener("keydown",ev=>{const d={ArrowLeft:40,ArrowRight:-40}[ev.key];if(!d)return;ev.preventDefault();ev.stopPropagation();setW(side.offsetWidth+d,true)});
 const step=d=>{const cur=sel?.edge??-1,i=cur<0?(d>0?0:E.length-1):(cur+d+E.length)%E.length;showEdge(i,!!sel?.node);reveal(i)};
 $("prev").onclick=()=>step(-1);$("next").onclick=()=>step(1);
 addEventListener("keydown",ev=>{if(ev.key==="Escape"&&document.body.classList.contains("open"))return close();
