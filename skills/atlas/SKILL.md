@@ -79,6 +79,7 @@ It never publishes. `--no-build` only reloads when something else rebuilds the p
 with `--commits N` or `--since YYYY-MM-DD`. The page gets a timeline: pick a commit or drag across a range to
 light up what changed, see arrows that appeared or went away, and open just the changed boxes. Diffs go to
 `diffs.json` beside the page (capped by `--diff-cap`, off with `--no-diffs`) and load only when someone opens one.
+The diff card hides file headers but keeps lines starting with `---` or `+++` inside each hunk.
 Publish `diffs.json` together with the page. **Code for Ask:** the build also writes `source.json` (each file's code, secret-looking values masked) so
 *Ask Claude* can read the code under the box it's asked about, not just the map. Limits: about 60 KB of code per question
 (full files for the most connected, outlines of the rest); files over 100 KB go as outlines only; the whole file stops at
