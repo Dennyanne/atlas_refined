@@ -5,11 +5,54 @@ update, so raise it with every release (see "Releasing" in the README).
 
 ## Unreleased
 
+## 0.9.1 - 2026-12-29
+
+- **/flow:** the side panel can be resized: drag its left edge, or focus it and use ← →; double-click puts it
+  back. The browser remembers the width. (#67, by dankicode)
+- **/flow:** long code lines in the side panel wrap instead of scrolling sideways, indented past where the line
+  starts. (#68, by dankicode)
+- **Fix:** the diff card hid real edits that look like file headers, such as a removed SQL comment (`--- old note`)
+  or an added `++count`. Headers are now hidden only before the first hunk. (#69, by amShivRai)
+
+## 0.9.0 - 2026-12-27
+
+- **Swift.** Arrows from type names and top-level function calls, matched to each declaration by module: SwiftPM
+  targets (read from `Package.swift` as text, never run) and the folders beside an `.xcodeproj`. A file sees its own
+  module, then what it imports (`import`, `@testable import`, `import struct Core.Plan`, and what those modules
+  `@_exported import`), and qualified names (`Core.Plan`). `extension Plan` links to `Plan`, and types declared in
+  extensions are found as `Editor.Toolbar`. Summaries come from the comment that opens the file, below Xcode's header
+  and licence blocks. `Carthage/` is now always skipped, like `Pods/`. (#58, by edward-kim-dev)
+- **/flow:** Swift protocols, actors, extensions and computed properties are declarations. `Type.name` looks in the
+  type's block in code, not in a comment or a string that names it, and for Swift and Rust in every block of the type
+  (extensions, `impl` blocks). A Rust call like `Type::new()` that ends a body is no longer taken for a declaration.
+  (#58, by edward-kim-dev)
+- **Fix:** files with non-ASCII names (`café.js`) were missing from the history: git quoted their names, so no
+  change matched a file on the map. (#59, by kolinabir)
+- **Fix:** the history had no diffs when git config set `diff.noprefix`, other diff prefixes or an external diff
+  tool. (#60, by kolinabir)
+- **Faster Rust and Go builds:** `Cargo.toml` and `go.mod` are found in git's file list instead of a second walk of
+  the folder, so ignored output such as `target/` is never read. (#62, by nurhikam)
+
+## 0.8.1 - 2026-12-27
+
+- **Fix:** hovering a box on the atlas page showed no card. Since 0.7.0 the card read a box's flows from a variable
+  that only existed in the drawing code, so every hover threw `fl is not defined`. (#61, by nurhikam)
+
+## 0.8.0 - 2026-12-23
+
 - **Elixir.** Arrows from `alias`, `import`, `use`, `require`, `%Struct{}` and `Mod.fun()`, matched to each
   `defmodule` (nested modules included), with names in strings, docs, comments and `quote` blocks skipped. HEEx
   remote components count, and templates expand names through the aliases of the module that renders them. Ecto
   schemas and migrations become tables (multi-line `create table(...)`, `timestamps()` options, several schemas on
   one table), and summaries come from `@moduledoc`. (#45, by abhisharma2)
+- **C#.** Arrows from type names, matched to each declaration by namespace and generic arity: the file's own
+  namespace and the ones around it, `using` lines in the order C# reads them (a using inside a namespace block comes
+  before the namespaces around it), `using static`, aliases, global usings (in code, `<Using>` in the `.csproj` and
+  `Directory.Build.props`), qualified names, `[Audit]` → `AuditAttribute`, and extension method calls. Raw SQL in
+  C# strings links to tables, and summaries come from `/// <summary>`. (#52, by abhisharma2)
+- **Fix:** a Python, Java or Kotlin import with something after it on the line (`import app.a  # noqa`,
+  `import a.B; // why`, `import app.c; app.c.go()`, Kotlin's `import a.B as C`) makes its arrow again; it was
+  dropped without a warning. (#54, #55, by rafiferdos)
 
 ## 0.7.0 - 2026-12-19
 

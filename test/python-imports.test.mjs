@@ -55,3 +55,14 @@ test("a package under src/ in a project folder resolves from below src/", () => 
   assert.ok(edges.has("services/worker/src/worker/main.py -> services/worker/src/worker/jobs.py"), [...edges].join(", "));
   assert.ok(edges.has("services/worker/src/worker/main.py -> services/worker/src/worker/queue.py"), [...edges].join(", "));
 });
+
+test("a plain import with something after it on the line makes an arrow", () => {
+  const edges = edgesOf({
+    "app/main.py": "import app.a  # noqa: F401\nimport app.b as b # the second one\nimport app.c; app.c.go()\nimport app.d\n",
+    "app/a.py": "",
+    "app/b.py": "",
+    "app/c.py": "",
+    "app/d.py": "",
+  });
+  for (const m of ["a", "b", "c", "d"]) assert.ok(edges.has(`app/main.py -> app/${m}.py`), `main -> ${m}: ${[...edges]}`);
+});
