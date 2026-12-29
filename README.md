@@ -90,6 +90,8 @@ to the page instead. A flow works with or without an atlas; with one, Claude reu
 - **← →** step through the flow. A dot carries the data along each arrow.
 - **Click a box** to see what it does in this flow, its files, and the bodies of the functions behind it. Long
   lines wrap, indented past where the line starts.
+- **Drag the side panel's left edge** to make it wider or narrower; double-click the edge to put it back. The browser
+  remembers the width.
 - **Dashed boxes** are pieces that should exist and don't, and dotted arrows are steps that only happen sometimes.
   Drag boxes to rearrange them; *Reset layout* puts them back.
 
