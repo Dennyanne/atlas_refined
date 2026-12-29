@@ -6,6 +6,9 @@
   ".nvmrc",
   ".gitignore"
  ],
+ "entries": [
+  "extensions/*.ts"
+ ],
  "open": [
   "world"
  ],

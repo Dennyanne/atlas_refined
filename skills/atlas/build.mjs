@@ -1077,7 +1077,7 @@ let history = null, coupling = [];
 const diffs = {};
 if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   const n = +(argVal("--commits") || 100), since = argVal("--since");
-  const log = git(["log", "--first-parent", "--diff-merges=first-parent", "-M", `-n${n}`, ...(since ? [`--since=${since}`] : []), "--format=%x1e%H%x1f%h%x1f%an%x1f%aI%x1f%s", "--numstat", "--summary"]).toString();
+  const log = git(["log", "--first-parent", "--diff-merges=first-parent", "-M", `-n${n}`, ...(since ? [`--since=${since}`] : []), "--format=%x1e%H%x1f%h%x1f%aN%x1f%aI%x1f%s", "--numstat", "--summary"]).toString();
   const placeOf = (p) => (owner.has(p) ? fid(p) : (leafRules.find((r) => r.res.some((re) => re.test(p))) || {}).id || null);
   // Fill c.files from `--numstat --summary` lines; changes outside the map only count.
   const readChanges = (c, rest) => {
@@ -1111,7 +1111,7 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   // `churn`, the lines added and removed. Change coupling: files that are often committed together (at least
   // --coupling-min times, default 3, and in at least half their commits on average) but have no import between them.
   // Commits that touch more than 30 files on the map (formatting, renames, vendored code) say nothing about coupling.
-  const alias = new Map(), revs = new Map(), churn = new Map(), together = new Map();
+  const alias = new Map(), revs = new Map(), churn = new Map(), together = new Map(), authors = new Map();
   for (let i = commits.length - 1; i >= 0; i--) {
     const now = new Set();
     for (const f of commits[i].files) {
@@ -1119,6 +1119,7 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
       if (f.from) alias.set(f.from, p);
       if (!owner.has(p)) continue;
       now.add(p); churn.set(p, (churn.get(p) || 0) + f.add + f.del);
+      if (model.owners === true) { const m = authors.get(p) || authors.set(p, new Map()).get(p); m.set(commits[i].a, (m.get(commits[i].a) || 0) + Math.max(1, f.add + f.del)); }
     }
     for (const p of now) revs.set(p, (revs.get(p) || 0) + 1);
     if (now.size < 2 || now.size > 30) continue;
@@ -1126,6 +1127,8 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
     for (let a = 0; a < ps.length; a++) for (let b = a + 1; b < ps.length; b++) { const k = ps[a] + "\n" + ps[b]; together.set(k, (together.get(k) || 0) + 1); }
   }
   for (const [p, r] of revs) Object.assign(nodes.get(fid(p)), { revs: r, churn: churn.get(p) || 0 });
+  // "owners": true in the model: who changed each file in these commits, lines changed by author (names, no emails)
+  for (const [p, m] of authors) nodes.get(fid(p)).auth = Object.fromEntries([...m].sort((a, b) => b[1] - a[1]).slice(0, 8));
   const linked = new Set([...fileEdges.values()].flatMap((e) => [e.s + "\n" + e.t, e.t + "\n" + e.s]));
   const minTogether = Math.max(2, +(argVal("--coupling-min") || 3));
   coupling = [...together].map(([k, n]) => { const [a, b] = k.split("\n"); return { s: fid(a), t: fid(b), n, d: +(n / ((revs.get(a) + revs.get(b)) / 2)).toFixed(2) }; })
@@ -1150,11 +1153,32 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
       if (c.files.length || c.out) turns.push(c);
     }
   }
-  const all = [...commits, ...turns];
+  // --base REF: everything this branch changed since it left REF (the merge base), uncommitted work and new files
+  // included, as one more change the page can show ("This branch" beside "Now"). For reviewing a branch or a PR.
+  let branch = null;
+  const baseRef = argVal("--base");
+  if (baseRef) {
+    const mb = git(["merge-base", baseRef, "HEAD"])?.toString().trim();
+    if (!mb) console.error(`--base: can't find where this branch left "${baseRef}"`);
+    else {
+      const name = git(["rev-parse", "--abbrev-ref", "HEAD"])?.toString().trim() || "HEAD";
+      const c = { h: "branch", sh: mb.slice(0, 7), a: "", d: new Date().toISOString(), s: `${name} since ${baseRef}`, br: { base: baseRef, mb, name }, files: [], out: 0, edges: { add: [], del: [] } };
+      Object.defineProperties(c, { base: { value: mb }, head: { value: "WORKTREE" } });
+      readChanges(c, (git(["diff", "--numstat", "--summary", "-M", mb])?.toString() || "").split("\n"));
+      const fresh = (git(["ls-files", "--others", "--exclude-standard", "-z"])?.toString() || "").split("\0").filter((f) => f && placeOf(f));
+      for (const f of fresh) c.files.push({ p: f, n: placeOf(f), add: (src.get(f) ?? (() => { try { return fs.readFileSync(path.join(repo, f), "utf8"); } catch { return ""; } })()).split("\n").length, del: 0, st: "A" });
+      Object.defineProperty(c, "fresh", { value: new Set(fresh) });
+      branch = c;
+    }
+  }
+  const all = [...commits, ...turns, ...(branch ? [branch] : [])];
   // arrows before/after, for changed code files only, read in one batch through git cat-file
   const want = [];
-  for (const c of all) for (const f of c.files) if (langOf(f.p)) { want.push(`${c.head}:${f.p}`, `${c.base}:${f.from || f.p}`); }
   const blobs = new Map();
+  for (const c of all) for (const f of c.files) if (langOf(f.p)) {
+    if (c.head === "WORKTREE") { try { blobs.set(`WORKTREE:${f.p}`, fs.readFileSync(path.join(repo, f.p), "utf8")); } catch {} } else want.push(`${c.head}:${f.p}`);
+    want.push(`${c.base}:${f.from || f.p}`);
+  }
   if (want.length) {
     const buf = git(["cat-file", "--batch"], want.join("\n") + "\n");
     let i = 0, k = 0;
@@ -1176,9 +1200,14 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   }
   // diffs, one git show per commit, capped per file and overall; kept out of the page
   let total = 0; const CAP_FILE = 30000, CAP_ALL = +(argVal("--diff-cap") || 3e6);
-  if (!args.includes("--no-diffs")) for (const c of [...turns].reverse().concat([...commits].reverse())) {
+  if (!args.includes("--no-diffs")) for (const c of [...(branch ? [branch] : []), ...[...turns].reverse(), ...[...commits].reverse()]) {
     if (total > CAP_ALL || !c.files.length) continue;
-    const out_ = git(c.turn ? ["diff", "--no-color", "-U3", "-M", c.base, c.head] : ["show", "--format=", "--no-color", "-U3", "-M", "--diff-merges=first-parent", c.h]); if (!out_) continue;
+    let out_ = git(c.br ? ["diff", "--no-color", "-U3", "-M", c.base] : c.turn ? ["diff", "--no-color", "-U3", "-M", c.base, c.head] : ["show", "--format=", "--no-color", "-U3", "-M", "--diff-merges=first-parent", c.h]); if (!out_) continue;
+    if (c.br) for (const f of c.fresh) { // new files git doesn't track yet, written as diffs by hand
+      let t = ""; try { t = fs.readFileSync(path.join(repo, f), "utf8"); } catch { continue; }
+      const ls = t.replace(/\n$/, "").split("\n");
+      out_ = out_.toString() + `diff --git a/${f} b/${f}\nnew file\n--- /dev/null\n+++ b/${f}\n@@ -0,0 +1,${ls.length} @@\n` + ls.map((l) => "+" + l).join("\n") + "\n";
+    }
     const onMap = new Set(c.files.map((f) => f.p)), per = {};
     for (const chunk of out_.toString().split(/^(?=diff --git )/m)) {
       const m = chunk.match(/^diff --git a\/(.+?) b\/(.+)$/m); if (!m || !onMap.has(m[2])) continue;
@@ -1192,7 +1221,7 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   // "" (or false) hides the button. The absolute repo path goes in the page only when the template uses it.
   // --share builds the copy that gets published: no editor link, so no local path in it.
   const editorUrl = args.includes("--share") || model.editorUrl === false ? "" : typeof model.editorUrl === "string" ? model.editorUrl : "vscode://file/{path}:{line}";
-  history = { editorUrl, ...(editorUrl.includes("{path}") ? { repoPath: repo } : {}), diffs: Object.keys(diffs).length ? "diffs.json" : null, commits, turns, coupling };
+  history = { editorUrl, ...(editorUrl.includes("{path}") ? { repoPath: repo } : {}), diffs: Object.keys(diffs).length ? "diffs.json" : null, commits, turns, coupling, ...(branch ? { branch } : {}) };
 }
 
 // 6c. Source for "Ask Claude": a side file the page loads on the first question, then sends only the code under the
@@ -1287,6 +1316,53 @@ const cycles = []; // Tarjan's strongly connected components over groups
   for (const v of [...gEdges.keys()].sort()) if (!index.has(v)) visit(v);
 }
 
+// 6f. Orphans: code files nothing on the map imports or links to. Only for languages whose imports name files
+// (JS/TS, Python, Rust); Go packages, JVM classes, C sources and the like are reached in ways the scan can't see.
+// Entry points are never orphans: tests, config, scripts, framework routes, main/cli/server files, executables,
+// files a manifest, workflow or HTML page names by path, and whatever the model's "entries" globs match.
+const ORPHAN_LANGS = new Set(["js", "py", "rs"]);
+const ENTRY_PATH = new RegExp([
+  /(^|\/)(tests?|__tests__|__mocks__|specs?|e2e|cypress|playwright|fixtures?|testdata|benches|examples?|demos?|samples?|scripts?|bin|tools|migrations|seeds?|stories|\.storybook|docs?)\//.source,
+  /\.(test|spec|stories|story|e2e|bench|config|conf|setup)\.[^/]+$/.source,
+  /(^|\/)(test_[^/]*|[^/]*_test|conftest|setup|manage|wsgi|asgi|settings|urls|admin|apps|__init__|__main__|main|cli|server|app|index|worker|build|middleware|instrumentation)\.[^/.]+$/.source,
+  /(^|\/)(pages|routes|app|api|commands|management)\/|(^|\/)src\/lib\.rs$/.source,
+  /(^|\/)(vite|webpack|rollup|eslint|prettier|babel|jest|vitest|tailwind|postcss|next|nuxt|svelte|astro|playwright|tsup)\.[^/]*$/.source,
+].join("|"));
+const ENTRY_TEXT = /^#!|if __name__ == ["']__main__["']|^\s*fn main\s*\(/m;
+const entryGlobs = (Array.isArray(model.entries) ? model.entries : []).filter((g) => typeof g === "string").map(globRe);
+const mentions = repoFiles.filter((f) => /(^|\/)(package\.json|[^/]*\.html?|[^/]*\.ya?ml|[^/]*\.toml|[^/]*\.json|Dockerfile|Procfile|Makefile)$/.test(f) && !/(^|\/)(package-lock|[^/]*\.lock)\b/.test(f))
+  .map((f) => { try { const st = fs.statSync(path.join(repo, f)); return st.size < 300_000 ? [path.posix.dirname(f), fs.readFileSync(path.join(repo, f), "utf8")] : null; } catch { return null; } })
+  .filter(Boolean);
+const named = (f) => mentions.some(([d, text]) => { const rel = d === "." ? f : f.startsWith(d + "/") ? f.slice(d.length + 1) : null; return rel && text.includes(rel); });
+const usedBy = new Set();
+for (const e of fileEdges.values()) if (e.s !== e.t) usedBy.add(e.t);
+for (const t of tables.values()) if (t.file) usedBy.add(fid(t.file)); // a schema file is read by the ORM, and imports of it point at its tables
+const orphans = files.filter((f) => ORPHAN_LANGS.has(langOf(f)) && owner.has(f) && !usedBy.has(fid(f))
+  && !ENTRY_PATH.test(f) && !ENTRY_TEXT.test(src.get(f) || "") && !entryGlobs.some((re) => re.test(f)) && !named(f));
+for (const f of orphans) nodes.get(fid(f)).orphan = true;
+
+// 6g. Owners, only with "owners": true in the model (names reach the page, and a published page shares them).
+// CODEOWNERS (root, .github/ or docs/; the last matching line wins, as on GitHub) puts declared owners on each file;
+// the history above adds who changed it (see "auth"). The page's tooltip shows both, and Metrics gains "People".
+const codeowners = [];
+if (model.owners === true) {
+  const co = ["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"].find((f) => fs.existsSync(path.join(repo, f)));
+  const coRe = (pat) => {
+    const anchored = pat.startsWith("/") || pat.replace(/\/$/, "").includes("/");
+    let p = pat.replace(/^\//, ""); const dir = p.endsWith("/"); if (dir) p = p.slice(0, -1);
+    const body = p.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/?/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\u0000/g, ".*");
+    return new RegExp((anchored ? "^" : "(^|/)") + body + (dir ? "/" : "(/|$)"));
+  };
+  if (co) for (const line of fs.readFileSync(path.join(repo, co), "utf8").split("\n")) {
+    const t = line.replace(/(^|\s)#.*$/, "").trim(); if (!t) continue;
+    const [pat, ...who] = t.split(/\s+/); codeowners.push({ re: coRe(pat), who });
+  }
+  for (const f of owner.keys()) {
+    let who = null; for (const r of codeowners) if (r.re.test(f)) who = r.who;
+    if (who?.length) nodes.get(fid(f)).owners = who;
+  }
+}
+
 // 7. The page, and an index of file -> group for tools that map changes onto the map.
 const data = {
   name: model.name, theme: model.theme, generated: new Date().toISOString().slice(0, 10),
@@ -1340,7 +1416,72 @@ if (rules.length) console.log(violations.length ? `rule violations (${violations
   const r = rules[v.r], name = (id) => (id.startsWith("f:") ? id.slice(2) : nodes.get(id).name);
   return `${name(v.s)} -> ${name(v.t)}  (${r.to ? `${r.from} must not use ${r.to}` : `${r.from} may only use ${r.only.join(", ")}`}${r.why ? ": " + r.why : ""})`;
 }).join("\n  ") + (violations.length > 20 ? `\n  …and ${violations.length - 20} more` : "") : `rules: ${rules.length}, no violations`);
+if (history?.branch) {
+  const b = history.branch, k = (e) => e[0] + ">" + e[1], added = new Set(b.edges.add.map(k));
+  const newBad = violations.filter((v) => added.has(v.s + ">" + v.t)); // rule breaks this branch brings in
+  console.log(`branch ${b.br.name} since ${b.br.base} (from ${b.sh}): ${b.files.length} files on the map, +${b.files.reduce((a, f) => a + f.add, 0)} −${b.files.reduce((a, f) => a + f.del, 0)}${b.out ? `, ${b.out} outside it` : ""}`
+    + (b.edges.add.length ? `\n  new arrows: ` + b.edges.add.slice(0, 10).map(([s0, t0]) => `${nodes.get(s0)?.path || s0} -> ${nodes.get(t0)?.path || nodes.get(t0)?.name || t0}`).join("\n              ") : "")
+    + (b.edges.del.length ? `\n  arrows gone: ${b.edges.del.length}` : "")
+    + (newBad.length ? `\n  breaks a rule (${newBad.length}): ` + newBad.slice(0, 10).map((v) => `${v.s.slice(2)} -> ${v.t.replace(/^\w:/, "")}`).join(", ") : ""));
+}
+{ // most used: the files the most other files import, the ones a change reaches furthest from
+  const fin = new Map();
+  for (const e of fileEdges.values()) if (e.s !== e.t && e.s.startsWith("f:") && e.t.startsWith("f:")) (fin.get(e.t) || fin.set(e.t, new Set()).get(e.t)).add(e.s);
+  const top = [...fin].filter(([, v]) => v.size >= 3).sort((a, b) => b[1].size - a[1].size || (a[0] < b[0] ? -1 : 1)).slice(0, 5);
+  if (top.length) console.log("most used (files that import it):\n  " + top.map(([t, v]) => `${t.slice(2)}  ${v.size}`).join("\n  "));
+}
+if (model.owners === true) {
+  const fs_ = [...owner.keys()].map((f) => nodes.get(fid(f)));
+  const declared = fs_.filter((n) => n.owners).length;
+  const solo = fs_.filter((n) => n.auth && (n.lines || 0) >= 50).map((n) => { const v = Object.values(n.auth), all = v.reduce((a, b) => a + b, 0); return { n, who: Object.keys(n.auth)[0], share: v[0] / all, people: v.length }; })
+    .filter((x) => x.people === 1 || x.share >= 0.9).sort((a, b) => (b.n.lines || 0) - (a.n.lines || 0)).slice(0, 5);
+  console.log(`owners: ${codeowners.length ? `CODEOWNERS covers ${declared} of ${fs_.length} files` : "no CODEOWNERS"}${history ? "" : " (no history: who changed what is off)"}`
+    + (solo.length ? "\n  one person made (nearly) every change to:\n    " + solo.map((x) => `${x.n.path}  ${x.who} ${Math.round(x.share * 100)}%, ${x.n.lines} lines`).join("\n    ") : ""));
+}
+if (orphans.length) console.log(`not imported by anything (${orphans.length}; if one is an entry point, add a glob to "entries"):\n  ` + orphans.slice(0, 20).join("\n  ") + (orphans.length > 20 ? `\n  …and ${orphans.length - 20} more` : ""));
 if (args.includes("--check") && violations.length) process.exitCode = 1;
+// --mermaid FILE: the map down to groups as a Mermaid flowchart, for a README or docs kept up to date in CI.
+// Containers become subgraphs, groups and outside services become nodes, file arrows roll up to them; within a box,
+// connections under 15% of its strongest are left out, as on the page. Rule breaks are red, cycles amber.
+if (argVal("--mermaid")) {
+  const kidsOf = new Map();
+  for (const n of nodes.values()) if (n.parent && n.kind !== "file" && n.kind !== "table") (kidsOf.get(n.parent) || kidsOf.set(n.parent, []).get(n.parent)).push(n.id);
+  const leafKinds = new Set(["group", "datastore", "external", "actor"]);
+  const isLeaf = (id) => leafKinds.has(nodes.get(id).kind) || !(kidsOf.get(id) || []).length;
+  const leafOf = (id) => { const c = []; for (let n = nodes.get(id); n; n = nodes.get(n.parent)) c.unshift(n.id); return c.find((x) => x !== model.root.id && isLeaf(x)) || null; };
+  const ids = new Map(), mid = (id) => ids.get(id) || ids.set(id, "n" + ids.size).get(id);
+  const q = (t) => '"' + String(t).replace(/"/g, "#quot;") + '"';
+  const lines = ["flowchart LR"];
+  (function walk(id, ind) {
+    for (const c of kidsOf.get(id) || []) {
+      const n = nodes.get(c);
+      if (!isLeaf(c)) { lines.push(`${ind}subgraph ${mid(c)}[${q(n.name)}]`); walk(c, ind + "  "); lines.push(`${ind}end`); }
+      else lines.push(`${ind}${mid(c)}${n.kind === "actor" ? `([${q(n.name)}])` : n.kind === "datastore" ? `[(${q(n.name)})]` : `[${q(n.name)}]`}`);
+    }
+  })(model.root.id, "  ");
+  const badPair = new Set(violations.map((v) => leafOf(v.s) + ">" + leafOf(v.t)));
+  const inCycle = new Map(cycles.flatMap((c, i) => c.map((g) => [leafOf(g), i])));
+  const agg = new Map();
+  for (const e of fileEdges.values()) {
+    const a = leafOf(e.s), b = leafOf(e.t); if (!a || !b || a === b) continue;
+    const v = agg.get(a + ">" + b) || agg.set(a + ">" + b, { a, b, w: 0, l: new Set() }).get(a + ">" + b); v.w += e.w; e.labels.forEach((x) => v.l.add(x));
+  }
+  const top = new Map();
+  for (const v of agg.values()) { const p = nodes.get(v.a).parent; top.set(p, Math.max(top.get(p) || 0, v.w)); }
+  const red = [], amber = []; let i = 0;
+  for (const v of [...agg.values()].sort((x, y) => (x.a + x.b < y.a + y.b ? -1 : 1))) {
+    const bad = badPair.has(v.a + ">" + v.b), cyc = inCycle.has(v.a) && inCycle.get(v.a) === inCycle.get(v.b);
+    if (!bad && !cyc && v.w < (top.get(nodes.get(v.a).parent) || 0) * 0.15) continue;
+    const lab = [...v.l].slice(0, 2).join(" · ");
+    lines.push(`  ${mid(v.a)} -->${lab ? `|${q(lab)}|` : ""} ${mid(v.b)}`);
+    if (bad) red.push(i); else if (cyc) amber.push(i); i++;
+  }
+  if (red.length) lines.push(`  linkStyle ${red.join(",")} stroke:#d4475c,stroke-width:2px`);
+  if (amber.length) lines.push(`  linkStyle ${amber.join(",")} stroke:#d98a00,stroke-width:2px`);
+  const mm = path.resolve(argVal("--mermaid"));
+  fs.mkdirSync(path.dirname(mm), { recursive: true }); fs.writeFileSync(mm, lines.join("\n") + "\n");
+  console.log(`mermaid: ${ids.size} boxes, ${i} arrows -> ${mm}`);
+}
 console.log(source ? `source for Ask: ${source.full} files in full, ${source.outl} as outlines, ${source.kb} KB${redact.count ? `, ${redact.count} secret-looking values masked` : ""}` : "source for Ask: off");
 if (args.includes("--summary")) {
   // connections between groups (files rolled up), strongest first: the check that the grouping tells a true story

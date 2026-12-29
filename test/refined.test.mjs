@@ -37,6 +37,18 @@ test("the refined layout still draws rule breaks and cycles, in Korean", () => {
   assert.match(html, /cycOf = new Map\(\)/);
   assert.match(html, /"규칙 위반"/);
   assert.match(html, />핫스팟<\/button>/);
+  assert.match(html, />찾기<\/button>/);
+  assert.match(html, /btn\("이걸 쓰는 곳 보기", "impact"\)/);
+  assert.match(html, />모두 열기<\/button>/);
+  assert.match(html, />내보내기<\/button>/);
+  assert.match(html, /btn\("Mermaid로 복사", "x-mmd"\)/);
+  assert.match(html, /placeholder="상자, 파일, 테이블 찾기…"/);
+  assert.match(html, /지도에서 이 파일을 import하는 곳이 없어요/);
+  assert.match(html, /점선 테두리는 아무것도 import하지 않는 코드예요/);
+  assert.match(html, />이 브랜치<\/button>/);
+  assert.match(html, /<option value="inst">불안정도<\/option>/);
+  assert.match(html, /쓰이는 곳: 상자 밖에서/);
+  assert.match(html, /<option value="ppl">사람<\/option>/);
   assert.doesNotMatch(html, /"breaks a rule"/);
 });
 

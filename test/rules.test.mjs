@@ -73,9 +73,32 @@ test("a rule naming an unknown box, or missing its target, is a warning and chec
   assert.deepEqual(pageData(repo).violations, []);
 });
 
+test("--mermaid writes the map down to groups, rule breaks red and cycles amber", (t) => {
+  const repo = makeRepo(t, [{ from: "front", to: "db" }]);
+  const out = path.join(repo, "docs/map.mmd");
+  const r = run(repo, "--mermaid", out);
+  assert.equal(r.status, 0, r.stderr);
+  const m = fs.readFileSync(out, "utf8");
+  assert.match(m, /^flowchart LR\n {2}subgraph n0\["App"\]\n {4}subgraph n1\["Front"\]\n {6}n2\["UI"\]/);
+  assert.match(m, / {4}n7\[\("DB"\)\]/);
+  const arrows = m.split("\n").filter((l) => l.includes("-->"));
+  assert.deepEqual(arrows.map((l) => l.trim()), ["n4 --> n5", "n5 --> n4", "n5 --> n6", "n2 --> n4", "n2 --> n7"]);
+  assert.match(m, /linkStyle 4 stroke:#d4475c/);
+  assert.match(m, /linkStyle 0,1 stroke:#d98a00/);
+  assert.match(r.stdout, /mermaid: 8 boxes, 5 arrows ->/);
+});
+
 test("groups that reach each other through imports are listed as a cycle", (t) => {
   const repo = makeRepo(t);
   const r = run(repo);
   assert.match(r.stdout, /cycles between groups \(1\):\n {2}API <-> Core\n {4}api\/get\.js -> core\/rule\.js\n {4}core\/rule\.js -> api\/get\.js/);
   assert.deepEqual(pageData(repo).violations, []);
+});
+
+test("the build lists the files most others import", (t) => {
+  const repo = makeRepo(t);
+  for (const f of ["ui/a.js", "ui/b.js", "ui/c.js"]) fs.writeFileSync(path.join(repo, f), 'import { pad } from "../util/pad.js";\nexport const x = pad;\n');
+  const r = run(repo);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /most used \(files that import it\):\n  util\/pad\.js  4/);
 });
