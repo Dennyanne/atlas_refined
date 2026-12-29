@@ -90,6 +90,8 @@ summary{cursor:pointer;padding:9px 12px;font:13px "JetBrains Mono",ui-monospace,
 summary b{font-weight:600}summary span{color:var(--mute)}
 pre{margin:0;padding:10px 12px 14px;overflow:auto;font:12px/1.5 "JetBrains Mono",ui-monospace,monospace;white-space:pre;tab-size:4;border-top:1px solid var(--line);max-height:60vh}
 pre.wrap{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:10px;background:var(--box);max-height:none}
+/* code wraps; a wrapped line continues 4 characters deeper than it starts */
+pre .ln{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding-left:calc((var(--i) + 4)*1ch);text-indent:calc((var(--i) + 4)*-1ch)}
 pre .k{color:var(--llm)}pre .c{color:var(--mute);font-style:italic}pre .s{color:var(--core)}
 .verdict{margin-top:22px;font:600 19px/1.35 Spectral,Georgia,serif}
 .verdict span{color:var(--core)}
@@ -248,6 +250,10 @@ const reveal=i=>{const g=svg.querySelector(`.edge[data-i="${i}"] .chip`);if(!g)r
 const KW="public|private|protected|static|final|return|if|else|for|while|new|try|catch|throw|throws|void|boolean|int|long|double|String|var|const|let|function|async|await|null|true|false|switch|case|default|break|continue|synchronized|record|class|interface|import|export|from|def|self|None|True|False|elif|in|not|and|or|pass|with|as|lambda|yield|func|package|type|struct|defer|go|chan|map|range|nil|fn|impl|pub|mut|match|use|mod|fun|val|when|object|override";
 const hl=(s,lang)=>{const py=/^(py|pyi|rb|sh)$/.test(lang);const re=new RegExp(`(${py?"#[^\\n]*":"\\/\\*[\\s\\S]*?\\*\\/|\\/\\/[^\\n]*"})|(&quot;(?:[^&\\n]|&(?!quot;))*?&quot;|&#39;(?:[^&\\n]|&(?!#39;))*?&#39;)|\\b(${KW})\\b`,"g");
  return esc(s).replace(re,(m,c,str,k)=>c?`<span class="c">${c}</span>`:str?`<span class="s">${str}</span>`:`<span class="k">${k}</span>`)};
+// one block per source line, so a wrapped line can hang; a comment that spans lines is closed and reopened at each break
+const lines=html=>{let cls="";return html.split("\n").map(l=>{const at=cls;for(const m of l.matchAll(/<span class="(\w)">|<\/span>/g))cls=m[1]||"";
+ const i=l.replace(/<[^>]*>/g,"").match(/^[ \t]*/)[0].replace(/\t/g,"    ").length;
+ return `<span class="ln" style="--i:${i}">${at?`<span class="${at}">`:""}${l||"<br>"}${cls?"</span>":""}</span>`}).join("")};
 const open=()=>document.body.classList.add("open");
 const close=()=>{document.body.classList.remove("open");sel=null;render()};
 const pay=p=>typeof p==="string"?p:JSON.stringify(p,null,2);
@@ -262,7 +268,7 @@ const showNode=k=>{const n=nodes[k],c=(F.code||{})[k];sel={node:k};render();open
  $("body").innerHTML=`<p class="desc">${esc(n.about||"")}</p>`+(!c||!c.files.length?`<h3>Code</h3><p>${n.kind==="missing"?"Nothing yet: this piece doesn't exist.":"No source for this box."}</p>`:
   `<h3>Files</h3><ul class="files">${c.files.map(f=>`<li>${esc(f)}</li>`).join("")}</ul>`+(c.fns.length?`<h3>Functions</h3>`+
   c.fns.map((f,j)=>`<details data-j="${j}"><summary><b>${esc(f.name)}${/^lines /.test(f.name)?"":"()"}</b> <span>${esc(f.file.split("/").pop())}:${f.line} · ${f.lines} lines</span></summary><pre></pre></details>`).join(""):""));
- $("body").querySelectorAll("details").forEach(d=>d.addEventListener("toggle",()=>{const p=d.querySelector("pre"),f=c.fns[+d.dataset.j];if(d.open&&!p.dataset.done){p.innerHTML=hl(f.code,f.lang);p.dataset.done=1}}))};
+ $("body").querySelectorAll("details").forEach(d=>d.addEventListener("toggle",()=>{const p=d.querySelector("pre"),f=c.fns[+d.dataset.j];if(d.open&&!p.dataset.done){p.innerHTML=lines(hl(f.code,f.lang));p.dataset.done=1}}))};
 $("close").onclick=close;
 // panel width: remembered for every flow in this browser
 const PW="flow-panel-width",root=document.documentElement,grip=$("grip"),side=$("side");
