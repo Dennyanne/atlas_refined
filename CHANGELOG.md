@@ -5,6 +5,13 @@ update, so raise it with every release (see "Releasing" in the README).
 
 ## Unreleased
 
+- **/flow:** the side panel can be resized: drag its left edge, or focus it and use ← →; double-click puts it
+  back. The browser remembers the width. (#67, by dankicode)
+- **/flow:** long code lines in the side panel wrap instead of scrolling sideways, indented past where the line
+  starts. (#68, by dankicode)
+- **Fix:** the diff card hid real edits that look like file headers, such as a removed SQL comment (`--- old note`)
+  or an added `++count`. Headers are now hidden only before the first hunk. (#69, by amShivRai)
+
 ## 0.9.0 - 2026-12-27
 
 - **Swift.** Arrows from type names and top-level function calls, matched to each declaration by module: SwiftPM
