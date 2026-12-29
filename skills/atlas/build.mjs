@@ -25,7 +25,7 @@ const outArg = args.indexOf("--out");
 const out = outArg > -1 ? path.resolve(args[outArg + 1]) : path.join(modelDir, "atlas.html");
 
 const globRe = (g) => new RegExp("^" + g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/?/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\u0000/g, ".*") + "$");
-const LANG = { ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".java": "jvm", ".kt": "jvm", ".groovy": "jvm", ".cls": "jvm", ".trigger": "jvm", ".py": "py", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".h": "cpp", ".hh": "cpp", ".hpp": "cpp", ".hxx": "cpp", ".ipp": "cpp", ".go": "go", ".rs": "rs", ".php": "php", ".ex": "ex", ".exs": "ex", ".heex": "ex" };
+const LANG = { ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".java": "jvm", ".kt": "jvm", ".groovy": "jvm", ".cls": "jvm", ".trigger": "jvm", ".py": "py", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".h": "cpp", ".hh": "cpp", ".hpp": "cpp", ".hxx": "cpp", ".ipp": "cpp", ".go": "go", ".rs": "rs", ".php": "php", ".ex": "ex", ".exs": "ex", ".heex": "ex", ".cs": "cs", ".swift": "swift" };
 // Salesforce Apex reads like Java. .cls is also LaTeX's class file, so Apex only counts inside classes/ (and triggers/).
 const APEX_DIR = { ".cls": "classes", ".trigger": "triggers" };
 const isApex = (f) => { const d = APEX_DIR[path.extname(f)]; return !!d && f.split("/").slice(0, -1).includes(d); };
@@ -33,7 +33,7 @@ const exts = model.extensions || Object.keys(LANG);
 // Build output is skipped by name only outside git: in a git repo, .gitignore says what is output, so a tracked
 // scripts/build/ stays on the map. Third-party folders are skipped by name either way.
 const OUTPUT = ["dist", "build", "target", "out", ".next", "coverage", "__pycache__", "_build", "deps"];
-const THIRD_PARTY = ["node_modules", "venv", ".venv", "site-packages", "vendor", "Pods", ".gradle", "testdata"];
+const THIRD_PARTY = ["node_modules", "venv", ".venv", "site-packages", "vendor", "Pods", "Carthage", ".gradle", "testdata"];
 const exclude = (model.exclude || []).map(globRe);
 
 const listed = (() => {
@@ -47,15 +47,18 @@ const skipped = (rel) => rel.split("/").some((name, i, parts) => {
 });
 const repoFiles = listed ? listed.filter((f) => !skipped(f)).sort() : [];
 if (!listed) (function walk(dir) {
-  for (const e of fs.readdirSync(path.join(repo, dir), { withFileTypes: true })) {
+  const entries = fs.readdirSync(path.join(repo, dir), { withFileTypes: true });
+  const dotnet = entries.some((e) => e.name.endsWith(".csproj")); // a .NET project builds into bin/ and obj/ beside it
+  for (const e of entries) {
     const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (e.name.startsWith(".") || SKIP.includes(e.name) || exclude.some((r) => r.test(rel) || r.test(rel + "/"))) continue;
+    if (e.name.startsWith(".") || SKIP.includes(e.name) || (dotnet && (e.name === "bin" || e.name === "obj")) || exclude.some((r) => r.test(rel) || r.test(rel + "/"))) continue;
     if (e.isDirectory()) walk(rel); else repoFiles.push(rel);
   }
 })("");
 
 // 1. Files
-const packageJsons = repoFiles.filter((f) => path.basename(f) === "package.json");
+const manifests = (name) => repoFiles.filter((f) => path.basename(f) === name); // git's list, so ignored output is never read
+const packageJsons = manifests("package.json");
 const files = repoFiles.filter((rel) => { const name = path.basename(rel); return exts.includes(path.extname(name)) && !name.endsWith(".d.ts") && (!APEX_DIR[path.extname(name)] || isApex(rel)); });
 const fileSet = new Set(files);
 const src = new Map(files.map((f) => [f, fs.readFileSync(path.join(repo, f), "utf8")]));
@@ -209,7 +212,8 @@ function jvmImports(f, text) {
   const local = new Set(), external = [];
   const pkg = jvmPkgOf(f, text);
   const scan = new Set([pkg]);
-  for (const m of text.matchAll(/^\s*import\s+(?:static\s+)?([\w.]+?)(\.\*)?\s*;?\s*$/gm)) {
+  // "as Name" is Kotlin's and Groovy's alias; a comment may follow on the same line
+  for (const m of text.matchAll(/^\s*import\s+(?:static\s+)?([\w.]+?)(\.\*)?(?:\s+as\s+\w+)?\s*;?\s*(?:\/[/*].*)?$/gm)) {
     if (m[2]) { if (byPkg.has(m[1])) scan.add(m[1]); else external.push(m[1]); continue; }
     let parts = m[1].split("."), hit = null;
     while (parts.length && !(hit = jvm.get(parts.join(".")))) parts = parts.slice(0, -1);
@@ -241,7 +245,7 @@ function pyImports(f, text) {
     for (const name of (m[3] ?? m[4]).replace(/#.*/g, "").split(",").map((x) => x.trim().split(/\s+/)[0]).filter((x) => x && x !== "*")) { const hit = pyMods.get(base ? `${base}.${name}` : name); if (hit) { local.add(hit); any = true; } }
     if (!any) { const hit = find(base); if (hit) local.add(hit); else if (!m[1]) external.push(m[2].split(".")[0]); }
   }
-  for (const m of text.matchAll(/^\s*import\s+([\w., ]+)$/gm)) for (const mod of m[1].split(",").map((x) => x.trim().split(/\s+/)[0])) {
+  for (const m of text.matchAll(/^\s*import\s+([\w., ]+)(?:[#;].*)?$/gm)) for (const mod of m[1].split(",").map((x) => x.trim().split(/\s+/)[0])) {
     const hit = find(mod); if (hit) local.add(hit); else external.push(mod.split(".")[0]);
   }
   return { local: [...local].filter((x) => x !== f), external };
@@ -251,17 +255,10 @@ function pyImports(f, text) {
 // `pub use x::*` is followed two levels. `mod` lines make no arrow: they say "contains", not "uses". Not read:
 // #[path], modules made by macros, and a [lib] or [[bin]] with its own name or path.
 const rsCrates = [];
-if (files.some((f) => langOf(f) === "rs")) (function find(dir) {
-  for (const e of fs.readdirSync(path.join(repo, dir), { withFileTypes: true })) {
-    const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (e.name.startsWith(".") || SKIP.includes(e.name) || exclude.some((r) => r.test(rel) || r.test(rel + "/"))) continue;
-    if (e.isDirectory()) find(rel);
-    else if (e.name === "Cargo.toml") {
-      const m = fs.readFileSync(path.join(repo, rel), "utf8").match(/^\[package\][^[]*?^name\s*=\s*"([^"]+)"/m);
-      if (m) rsCrates.push({ dir, name: m[1].replace(/-/g, "_") });
-    }
-  }
-})("");
+if (files.some((f) => langOf(f) === "rs")) for (const f of manifests("Cargo.toml")) {
+  const m = fs.readFileSync(path.join(repo, f), "utf8").match(/^\[package\][^[]*?^name\s*=\s*"([^"]+)"/m);
+  if (m) rsCrates.push({ dir: f.slice(0, -"/Cargo.toml".length), name: m[1].replace(/-/g, "_") });
+}
 rsCrates.sort((a, b) => b.dir.length - a.dir.length);
 const rsCrateOf = (f) => rsCrates.find((c) => !c.dir || f.startsWith(c.dir + "/"));
 const rsNames = new Set(rsCrates.map((c) => c.name));
@@ -357,14 +354,10 @@ function cppImports(f, text) {
 // its own package whose top-level names it uses. Methods aren't indexed: they're reached through values, not names.
 const goFiles = files.filter((f) => langOf(f) === "go");
 const goMods = []; // { mod, dir }
-if (goFiles.length) (function walk(dir) {
-  for (const e of fs.readdirSync(path.join(repo, dir), { withFileTypes: true })) {
-    const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (e.name.startsWith(".") || SKIP.includes(e.name) || exclude.some((r) => r.test(rel) || r.test(rel + "/"))) continue;
-    if (e.isDirectory()) walk(rel);
-    else if (e.name === "go.mod") { const m = fs.readFileSync(path.join(repo, rel), "utf8").match(/^module\s+"?([^\s"]+)"?/m); if (m) goMods.push({ mod: m[1], dir }); }
-  }
-})("");
+if (goFiles.length) for (const f of manifests("go.mod")) {
+  const m = fs.readFileSync(path.join(repo, f), "utf8").match(/^module\s+"?([^\s"]+)"?/m);
+  if (m) goMods.push({ mod: m[1], dir: f.slice(0, -"/go.mod".length) });
+}
 const goCode = (text) => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|`[^`]*`|'(?:\\.|[^'\\\n])*'/g, " ");
 function goNames(code) { // top-level funcs, types, vars and consts, including those in ( … ) blocks
   const names = new Set(), add = (list) => list.split(",").map((x) => x.trim()).forEach((x) => x && x !== "_" && names.add(x));
@@ -636,7 +629,703 @@ function exImports(f, text) {
   if (!heex) for (const g of exTemplatesOf(f, text)) local.add(g);
   return { local: [...local].filter((x) => x !== f), external: [...external] };
 }
-const importsOf = { js: jsImports, jvm: jvmImports, py: pyImports, cpp: cppImports, go: goImports, rs: rsImports, php: phpImports, ex: exImports };
+// C#: an index of the types each file declares (class, struct, interface, record, enum, delegate), by full name (the
+// namespace, then any type around it) and generic arity, so Result and Result<T> are told apart. A partial type keeps
+// every file it is written in; a `file class` is only its own file's. A file reaches a type by bare name in the types it
+// declares, its own namespace and the ones above it, through `using` lines (relative to the namespace they sit in),
+// aliases and `using static`, through global usings (`global using` in the project's code, <Using> in its .csproj and
+// in the nearest Directory.Build.props), and by qualified name (`Billing.Invoice`, `global::Shop.Money`). `[Audit]`
+// finds AuditAttribute. An extension method links a file that calls `.AddShop(` with a fitting number of arguments
+// through a namespace it imports.
+// Only code names things: comments, preprocessor lines and strings (regular, verbatim, raw; interpolated ones keep the
+// code in their holes) are taken out first, in one pass, and only the first branch of an #if is read. A member
+// (`x.Order`), a call (`Order()`), a named argument or property pattern (`Order: 1`), an assignment (`Order = 1`), a
+// value in an expression (`return Order;`, `Order > 0`), a declared name (`int Order;`) and an enum member are not types.
+// Outside: a `using` of a namespace the repo doesn't own (none of its types, or declared outside every project's root
+// namespace, as `Microsoft.Extensions.DependencyInjection` often is), and an unknown qualified type (`new Stripe.Charge()`),
+// named as written. Not read: razor/cshtml, source generators, C# 14 `extension` blocks, nested types reached through a
+// base class, attributes on lambdas.
+const CS_STR = /(\$*)(@?)(\$*)"/y;
+// From a quote (or the $ and @ before it) to just past the closing quote. Holes are the code of interpolated strings.
+function csString(text, i) {
+  CS_STR.lastIndex = i;
+  const m = CS_STR.exec(text);
+  if (!m) return null;
+  const n = text.length, dollars = m[1].length + m[3].length, verbatim = !!m[2], at = i + m[0].length - 1, holes = [];
+  let q = 0;
+  while (text[at + q] === '"') q++;
+  if (q === 2) return { end: at + 2, holes, body: "" }; // ""
+  let j = at + q, body = "";
+  if (q >= 3) { // raw: closes on as many quotes as it opened with; holes open on as many braces as there are $
+    const close = '"'.repeat(q), open = "{".repeat(Math.max(dollars, 1));
+    while (j < n && !text.startsWith(close, j)) {
+      if (dollars && text.startsWith(open, j)) {
+        let r = 0; while (text[j + r] === "{") r++;
+        const e = csHoleEnd(text, j + r);
+        holes.push({ from: j + r, to: e });
+        j = e; for (let k = 0; k < dollars && text[j] === "}"; k++) j++;
+        continue;
+      }
+      body += text[j++];
+    }
+    return { end: Math.min(j + q, n), holes, body };
+  }
+  while (j < n) {
+    const c = text[j];
+    if (c === "\\" && !verbatim) { body += text.slice(j, j + 2); j += 2; continue; }
+    if (c === '"') { if (verbatim && text[j + 1] === '"') { body += '"'; j += 2; continue; } return { end: j + 1, holes, body }; }
+    if (dollars && (c === "{" || c === "}") && text[j + 1] === c) { body += c; j += 2; continue; } // {{ and }} are text
+    if (dollars && c === "{") { const e = csHoleEnd(text, j + 1); holes.push({ from: j + 1, to: e }); j = e + 1; continue; }
+    if (c === "\n" && !verbatim) break; // a regular string can't cross a line
+    body += c; j++;
+  }
+  return { end: Math.min(j, n), holes, body };
+}
+function csHoleEnd(text, i) { // the } that closes a hole, past strings and chars inside it
+  for (let d = 1; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' || ((c === "$" || c === "@") && /^[$@]*"/.test(text.slice(i, i + 4)))) { const s = csString(text, i); if (s) { i = s.end - 1; continue; } }
+    if (c === "'") { const e = csCharEnd(text, i); if (e) { i = e - 1; continue; } }
+    if (c === "{") d++; else if (c === "}" && --d === 0) return i;
+  }
+  return text.length;
+}
+function csCharEnd(text, i) { // just past 'x', '\'', '\u0041'; 0 when it isn't a char literal
+  const j = text[i + 1] === "\\" ? text.indexOf("'", i + 3) : text[i + 2] === "'" ? i + 2 : -1;
+  return j > i && j - i <= 12 ? j + 1 : 0;
+}
+// Only the first branch of each #if is kept: two branches that each open `class A : B {` would leave a brace unclosed.
+function csIfFirst(text) {
+  if (!text.includes("#")) return text;
+  const stack = [];
+  let skip = false;
+  return text.split("\n").map((l) => {
+    const d = l.match(/^\s*#\s*(if|elif|else|endif)\b/);
+    if (d) {
+      if (d[1] === "if") stack.push(skip);
+      else if (d[1] === "endif") skip = stack.length ? stack.pop() : false;
+      else if (stack.length) skip = true;
+      return l;
+    }
+    return skip ? "" : l;
+  }).join("\n");
+}
+// The code with comments, preprocessor lines and strings taken out (a string leaves "" and the code of its holes),
+// and the text of the strings, for SQL.
+function csScan(text) {
+  let code = "";
+  const strings = [], n = text.length;
+  for (let i = 0; i < n; ) {
+    const c = text[i];
+    if (c === "/" && text[i + 1] === "/") { const e = text.indexOf("\n", i); i = e < 0 ? n : e; code += " "; continue; }
+    if (c === "/" && text[i + 1] === "*") { const e = text.indexOf("*/", i + 2); i = e < 0 ? n : e + 2; code += " "; continue; }
+    if (c === "#" && /^[ \t]*$/.test(text.slice(text.lastIndexOf("\n", i - 1) + 1, i))) { const e = text.indexOf("\n", i); i = e < 0 ? n : e; continue; } // #if, #region, #nullable
+    if (c === "'") { const e = csCharEnd(text, i); if (e) { code += "' '"; i = e; continue; } }
+    if (c === '"' || c === "$" || c === "@") {
+      const s = csString(text, i);
+      if (s) {
+        strings.push(s.body);
+        code += '""';
+        for (const h of s.holes) { const inner = csScan(text.slice(h.from, h.to)); code += ` (${inner.code}) `; strings.push(...inner.strings); }
+        i = s.end;
+        continue;
+      }
+    }
+    code += c; i++;
+  }
+  return { code, strings };
+}
+const CS_TYPE_WORDS = new Set(["class", "struct", "interface", "record", "enum", "delegate", "namespace"]);
+// Words before a name that aren't its type: modifiers and keywords. After any other word the name is being declared.
+const CS_NOT_TYPE = new Set(("abstract as async await base case checked class const default delegate do else enum event explicit extern file fixed goto " +
+  "implicit in interface internal is lock namespace new not operator or and out override params partial private protected public readonly record ref " +
+  "required return scoped sealed sizeof static struct switch throw typeof unchecked unsafe using virtual volatile when where with yield nameof").split(" "));
+// A type argument list holds names, dots, commas, ?, [] and (tuples): never &, |, +, !, =, ; or braces, so `a < b && c > d`
+// isn't one.
+const CS_GEN = String.raw`<[^<>;{}=&|+!]*(?:<[^<>;{}=&|+!]*(?:<[^<>;{}=&|+!]*>[^<>;{}=&|+!]*)*>[^<>;{}=&|+!]*)*>`;
+const CS_GEN_AT = new RegExp(CS_GEN, "y");
+const csBack = (code, gt) => { for (let i = gt, d = 0; i >= 0; i--) { if (code[i] === ">") d++; else if (code[i] === "<" && --d === 0) return i; } return gt; }; // the < of a >
+// The arguments between the ( at `open` and its ), split at the commas of that level (not those of Dictionary<K, V>).
+function csArgs(code, open) {
+  const out = [];
+  let d = 0, from = open + 1;
+  for (let i = open; i < code.length; i++) {
+    const c = code[i];
+    if (c === "<") { CS_GEN_AT.lastIndex = i; const g = CS_GEN_AT.exec(code); if (g) { i += g[0].length - 1; continue; } }
+    if ("([{".includes(c)) d++;
+    else if (")]}".includes(c) && --d === 0) { out.push(code.slice(from, i)); break; }
+    else if (c === "," && d === 1) { out.push(code.slice(from, i)); from = i + 1; }
+  }
+  return out.map((x) => x.trim()).filter((x, i, all) => x || all.length > 1);
+}
+const csArity = (gen) => { // Pair<int, Dictionary<string, int>> has two
+  if (!gen) return 0;
+  let d = 0, n = 1;
+  for (const c of gen.slice(1, -1)) { if (c === "<" || c === "(" || c === "[") d++; else if (c === ">" || c === ")" || c === "]") d--; else if (c === "," && !d) n++; }
+  return n;
+};
+const CS_DECL = new RegExp(String.raw`\bnamespace\s+((?:global::)?[\w.]+)\s*([;{])|\b(class|struct|interface|record|enum)\s+(?:(?:class|struct)\s+)?@?([A-Za-z_]\w*)\s*(${CS_GEN})?|\bdelegate\s+[^;{}()=]*?\b([A-Za-z_]\w*)\s*(${CS_GEN})?\s*\(|[{};]`, "g");
+const CS_USING = /(?<![\w.])(global\s+)?using\s+(static\s+)?(?:@?(\w+)\s*=\s*)?((?:global::)?[\w.]+)\s*(<[^;]*>)?\s*;/g;
+const CS_FILE_LOCAL = /(?:^|[^\w.@])file\s+(?:(?:public|internal|static|sealed|abstract|partial|readonly|unsafe|ref)\s+)*$/;
+// The members of an enum body: the name after { or each comma of that level, past any attributes. Their values
+// (`Big = Limits.Max`) and attributes stay code.
+function csEnumMembers(code, from, to, cuts) {
+  let d = 0, expect = true;
+  for (let i = from + 1; i < to; i++) {
+    const c = code[i];
+    if (c === "[" && d === 0 && expect) { let k = 0; for (; i < to; i++) { if (code[i] === "[") k++; else if (code[i] === "]" && !--k) break; } continue; }
+    if ("([{".includes(c)) d++;
+    else if (")]}".includes(c)) d--;
+    else if (c === "," && d === 0) expect = true;
+    else if (expect && d === 0 && /[A-Za-z_@]/.test(c)) { let e = i; while (e < to && /[\w@]/.test(code[e])) e++; cuts.push([i, e]); i = e - 1; expect = false; }
+  }
+}
+// Where an attribute's name stands: just inside [ or after a comma of that section, past a target (`assembly:`).
+// A [ counts only where a statement or member can start, so an indexer (xs[0]) or a collection (= [1, 2]) doesn't.
+function csAttrHeads(code) {
+  const heads = new Set();
+  for (let i = code.indexOf("["); i >= 0; i = code.indexOf("[", i + 1)) {
+    let p = i - 1;
+    while (p >= 0 && /\s/.test(code[p])) p--;
+    if (p >= 0 && !"{};](,".includes(code[p])) continue;
+    for (let j = i + 1, d = 0, expect = true; j < code.length; j++) {
+      const c = code[j];
+      if (d === 0 && c === "]") break;
+      if ("([{".includes(c)) { d++; expect = false; }
+      else if (")]}".includes(c)) d--;
+      else if (d === 0 && c === ",") expect = true;
+      else if (d === 0 && expect && /[A-Za-z_@]/.test(c)) {
+        let e = j; while (e < code.length && /[\w@]/.test(code[e])) e++;
+        let k = e; while (/\s/.test(code[k] || "")) k++;
+        if (code[k] === ":" && code[k + 1] !== ":") { j = k; continue; } // [assembly: X], [return: X]
+        heads.add(j); expect = false; j = e - 1;
+      }
+    }
+  }
+  return heads;
+}
+// One walk over the code: the namespaces and types it declares, its using lines, its extension methods, and the code
+// left to read for names (using lines, namespace lines and enum members blanked).
+function csWalk(text) {
+  const { code, strings } = csScan(csIfFirst(text));
+  const types = [], spaces = new Set(), usings = [], exts = [], cuts = [], nsAt = [];
+  let fileNs = "", pending = null;
+  const stack = [];
+  const nsNow = () => stack.findLast((x) => x.kind === "ns")?.name ?? fileNs;
+  for (const m of code.matchAll(CS_DECL)) {
+    if (m[1]) {
+      const name = m[1].replace(/^global::/, ""), full = nsNow() ? `${nsNow()}.${name}` : name;
+      spaces.add(full); cuts.push([m.index, m.index + m[0].length - 1]);
+      if (m[2] === ";") fileNs = full; else stack.push({ kind: "ns", name: full });
+      nsAt.push({ at: m.index, ns: full });
+      continue;
+    }
+    const name = m[4] || m[6];
+    if (name) {
+      if (CS_NOT_TYPE.has(name) || name === "where") continue; // `where T : class` then `where U : …`
+      const outer = stack.findLast((x) => x.kind !== "other"), inType = outer && outer.kind !== "ns";
+      const prefix = inType ? outer.name : nsNow(), full = prefix ? `${prefix}.${name}` : name;
+      const fileLocal = (inType && outer.fileLocal) || CS_FILE_LOCAL.test(code.slice(Math.max(m.index - 80, 0), m.index));
+      types.push({ full, arity: csArity(m[5] || m[7]), ns: nsNow(), fileLocal });
+      if (m[4]) pending = { kind: m[3] === "enum" ? "enum" : "type", name: full, fileLocal };
+      continue;
+    }
+    if (m[0] === "{") { stack.push({ ...(pending || { kind: "other" }), from: m.index }); pending = null; }
+    else if (m[0] === "}") { const top = stack.pop(); if (top?.kind === "enum") csEnumMembers(code, top.from, m.index, cuts); if (top?.kind === "ns") nsAt.push({ at: m.index, ns: nsNow() }); }
+    else pending = null; // `record Money(decimal Amount);` has no body
+  }
+  if (!spaces.size) spaces.add("");
+  const nsOf = (at) => nsAt.findLast((x) => x.at <= at)?.ns ?? "";
+  for (const m of code.matchAll(CS_USING)) {
+    usings.push({ global: !!m[1], static: !!m[2], alias: m[3] || null, target: m[4].replace(/^global::/, ""), arity: csArity(m[5]), ns: nsOf(m.index) });
+    cuts.push([m.index, m.index + m[0].length]);
+  }
+  // Name<T>(this X x, …), read back from the (. Not a call that passes `this as X` or `this is X`.
+  for (const m of code.matchAll(/\(\s*this\s+(?!(?:is|as|switch|with|and|or|not)\b)[@\w]/g)) {
+    let i = m.index - 1, gen = "";
+    while (/\s/.test(code[i] || "")) i--;
+    if (code[i] === ">") { const lt = csBack(code, i); gen = code.slice(lt, i + 1); i = lt - 1; while (/\s/.test(code[i] || "")) i--; }
+    let s0 = i; while (s0 >= 0 && /\w/.test(code[s0])) s0--; // read back, not code.slice(0, i).match(/\w+$/): that rescans the file per method
+    const name = s0 < i ? code.slice(s0 + 1, i + 1) : undefined;
+    if (!name || CS_NOT_TYPE.has(name)) continue;
+    const params = csArgs(code, m.index).slice(1); // past the `this` one
+    const max = params.some((x) => /^params\b/.test(x)) ? Infinity : params.length, min = params.filter((x) => !/^params\b/.test(x) && !/=/.test(x)).length;
+    exts.push({ ns: nsOf(m.index), name, arity: csArity(gen), min, max });
+  }
+  const chars = code.split("");
+  for (const [a, b] of cuts) for (let i = a; i < b; i++) if (chars[i] !== "\n") chars[i] = " ";
+  return { code: chars.join(""), strings, types, spaces: [...spaces], usings, exts };
+}
+// file -> walk; full name -> [{ file, arity }]; every namespace; namespaces holding a type; ns -> method -> [ext]
+const csInfo = new Map(), csTypes = new Map(), csSpaces = new Set(), csTypeSpaces = new Set(), csExt = new Map();
+for (const f of files) if (langOf(f) === "cs") {
+  const w = csWalk(src.get(f));
+  csInfo.set(f, w);
+  for (const t of w.types) if (!t.fileLocal) { (csTypes.get(t.full) || csTypes.set(t.full, []).get(t.full)).push({ file: f, arity: t.arity }); csTypeSpaces.add(t.ns); }
+  for (const ns of w.spaces) for (let p = ns; p; p = p.slice(0, Math.max(p.lastIndexOf("."), 0))) csSpaces.add(p);
+  for (const x of w.exts) { const by = csExt.get(x.ns) || csExt.set(x.ns, new Map()).get(x.ns); (by.get(x.name) || by.set(x.name, []).get(x.name)).push({ ...x, file: f }); }
+}
+// Projects: a file belongs to the nearest folder with a .csproj. Global usings come from that project's code, its
+// .csproj and the nearest Directory.Build.props, as MSBuild reads them. Each project's name (and RootNamespace) is a
+// root of the namespaces the repo owns.
+const csprojs = repoFiles.filter((f) => f.endsWith(".csproj")), csprojDirs = new Set(csprojs.map((f) => path.posix.dirname(f)));
+const csProps = new Set(repoFiles.filter((f) => path.posix.basename(f) === "Directory.Build.props").map((f) => path.posix.dirname(f)));
+const csUp = (dir, has) => { for (let d = dir; ; d = path.posix.dirname(d)) { if (has.has(d)) return d; if (d === "." || d === "/" || d === "") return null; } };
+const csProjectOf = (f) => csUp(path.posix.dirname(f), csprojDirs) ?? "";
+const csXml = (rel) => { try { return fs.readFileSync(path.join(repo, rel), "utf8"); } catch { return ""; } };
+const csRoots = new Set();
+for (const p of csprojs) {
+  csRoots.add(path.posix.basename(p, ".csproj"));
+  for (const m of csXml(p).matchAll(/<(?:RootNamespace|AssemblyName)>\s*([\w.]+)\s*</g)) csRoots.add(m[1]);
+}
+const csUnderRoot = (ns) => [...csRoots].some((r) => ns === r || ns.startsWith(r + ".") || r.startsWith(ns + "."));
+// Does the repo own this namespace? Beside projects: one of theirs. Without any: one that holds a type of the repo's.
+const csOwns = (ns) => (csRoots.size ? csSpaces.has(ns) && csUnderRoot(ns) : csTypeSpaces.has(ns));
+const csGlobals = new Map(); // project dir -> { usings, statics, aliases }
+function csMsbuildUsings(rel, g) {
+  for (const m of csXml(rel).matchAll(/<Using\b([^>]*)>/g)) {
+    const attr = (k) => (m[1].match(new RegExp(`\\b${k}\\s*=\\s*["']([^"']*)["']`, "i")) || [])[1];
+    const inc = attr("Include");
+    if (!inc) continue;
+    if (attr("Alias")) g.aliases.set(attr("Alias"), { target: inc.replace(/<.*$/, ""), arity: csArity(inc.match(/<.*>$/)?.[0]) });
+    else if (/^true$/i.test(attr("Static") || "")) g.statics.add(inc); else g.usings.add(inc);
+  }
+}
+function csGlobalsOf(proj) {
+  if (csGlobals.has(proj)) return csGlobals.get(proj);
+  const g = { usings: new Set(), statics: new Set(), aliases: new Map(), outside: [] };
+  csGlobals.set(proj, g);
+  for (const p of csprojs) if (path.posix.dirname(p) === (proj || ".")) csMsbuildUsings(p, g);
+  const props = csUp(proj || ".", csProps);
+  if (props !== null) csMsbuildUsings(path.posix.join(props, "Directory.Build.props"), g);
+  // MSBuild's <Using> lines have no file of their own: someone else's namespace there is outside for every file.
+  g.outside = [...g.usings, ...g.statics].filter((ns) => !csTypes.has(ns) && !(csSpaces.has(ns) && csOwns(ns)));
+  for (const [f, w] of csInfo) if (csProjectOf(f) === proj) for (const u of w.usings) if (u.global) {
+    if (u.alias) g.aliases.set(u.alias, { target: u.target, arity: u.arity }); else if (u.static) g.statics.add(u.target); else g.usings.add(u.target);
+  }
+  return g;
+}
+const csPrefixes = (ns) => { const out = []; for (let p = ns; ; p = p.slice(0, Math.max(p.lastIndexOf("."), 0))) { out.push(p); if (!p) return out; } };
+const csJoin = (a, b) => (a ? `${a}.${b}` : b);
+const csHas = (full, arity) => { const list = csTypes.get(full); return !!list && (arity == null || list.some((x) => x.arity === arity)); };
+const CS_CHAIN = /(?<![\w.@$])(global::)?@?[A-Za-z_]\w*(?:\s*\.\s*@?[A-Za-z_]\w*)*/g;
+// After a bare name: what only a value can be followed by (an end, an operator), not a type.
+const CS_VALUE_NEXT = /^\s*(?:;|==|!=|&&|\|\||\?\?|<=|>=|[-+*/%^]|\s>\s|\s\?\s)/;
+function csImports(f, text) {
+  const w = src.get(f) === text && csInfo.has(f) ? csInfo.get(f) : csWalk(text);
+  const proj = csProjectOf(f), g = csGlobalsOf(proj), local = new Set(), external = new Set();
+  // A using inside a namespace is read from there first: `namespace Shop { using Billing; }` is Shop.Billing.
+  const resolved = (u) => csPrefixes(u.ns).map((p) => csJoin(p, u.target)).find((t) => csTypes.has(t) || csSpaces.has(t)) ?? u.target;
+  const mine = w.usings.map((u) => ({ ...u, full: resolved(u) }));
+  const usings = [...new Set([...mine.filter((u) => !u.alias && !u.static).map((u) => u.full), ...g.usings])];
+  // Where each using is in force, as C# looks names up: namespace by namespace from the inside out, a namespace's own
+  // types first, then the aliases and usings written inside that namespace's block, so `namespace Shop.Api { using
+  // Billing; }` finds Billing.Order before Shop.Order. File-level and global usings come last, after every namespace.
+  const levelOf = (p) => {
+    const own = mine.filter((u) => u.ns === p), top = p === "";
+    return {
+      p,
+      aliases: new Map([...(top ? g.aliases : []), ...own.filter((u) => u.alias).map((u) => [u.alias, { target: u.full, arity: u.arity }])]),
+      usings: [...new Set([...own.filter((u) => !u.alias && !u.static).map((u) => u.full), ...(top ? g.usings : [])])],
+      statics: [...new Set([...own.filter((u) => u.static && !u.alias).map((u) => u.full), ...(top ? g.statics : [])])],
+    };
+  };
+  const levels = [...new Set(w.spaces.flatMap(csPrefixes))].filter(Boolean).map(levelOf).concat(levelOf(""));
+  // The files of a type with that arity: the ones in this project when there are any (two projects can each declare
+  // App.Program). No type of that arity, no arrow: a local Result<T> isn't someone else's Result.
+  const add = (full, arity) => {
+    const list = (csTypes.get(full) || []).filter((x) => arity == null || x.arity === arity);
+    const ours = list.filter((x) => csProjectOf(x.file) === proj);
+    for (const x of ours.length ? ours : list) if (x.file !== f) local.add(x.file);
+  };
+  const lookup = (full, arity) => (csHas(full, arity) ? { type: full } : csSpaces.has(full) ? { ns: full } : null);
+  const memo = new Map();
+  // Where a bare name is looked for: the types this file declares (inner first), then its namespace and those above it.
+  const nested = w.types.map((t) => t.full).sort((a, b) => b.length - a.length);
+  const above = [...new Set([...nested, ...w.spaces.flatMap(csPrefixes)])];
+  const first = (name, arity) => { // what a bare name means here: a type, a namespace, or nothing of ours
+    const key = `${name}/${arity}`;
+    if (memo.has(key)) return memo.get(key);
+    let r = null;
+    for (const t of nested) if (!r && csHas(csJoin(t, name), arity)) r = { type: csJoin(t, name) };
+    for (const l of levels) {
+      if (r) break;
+      if (csHas(csJoin(l.p, name), arity)) { r = { type: csJoin(l.p, name) }; break; }
+      if (l.aliases.has(name)) { const a = l.aliases.get(name); r = lookup(a.target, a.arity); if (r?.type) r = { ...r, arity: a.arity }; if (r) break; }
+      for (const u of l.usings) if (!r && csHas(`${u}.${name}`, arity)) r = { type: `${u}.${name}` };
+      for (const s of l.statics) if (!r && csHas(`${s}.${name}`, arity)) r = { type: `${s}.${name}` };
+    }
+    for (const p of above) if (!r && csSpaces.has(csJoin(p, name))) r = { ns: csJoin(p, name) };
+    memo.set(key, r);
+    return r;
+  };
+  // The using lines themselves: a namespace the repo doesn't own is outside; a static or aliased type of ours is used.
+  for (const u of mine) {
+    const hit = lookup(u.full, null);
+    if (!hit || (hit.ns && !csOwns(hit.ns))) external.add(u.target);
+    if (hit?.type && (u.static || u.alias) && !u.global) add(hit.type, u.alias ? u.arity : null);
+  }
+  for (const ns of g.outside) external.add(ns);
+  const code = w.code, heads = csAttrHeads(code);
+  for (const m of code.matchAll(CS_CHAIN)) {
+    const parts = m[0].replace(/^global::/, "").replace(/[\s@]/g, "").split(".");
+    const attr = heads.has(m.index), end = m.index + m[0].length, after = code.slice(end, end + 200);
+    const gen = attr ? null : after.match(new RegExp(`^\\s*(${CS_GEN})`)), arity = gen ? csArity(gen[1]) : 0;
+    let cur = null, hit = null;
+    for (let k = 0; k < parts.length; k++) {
+      // a name before a dot has no type arguments (a < would have ended the chain); the last has those written after it
+      const last = k === parts.length - 1, a = last ? (attr ? null : arity) : 0, names = attr && last ? [parts[k] + "Attribute", parts[k]] : [parts[k]];
+      let next = null;
+      for (const name of names) if (!next) next = k === 0 ? (m[1] ? lookup(name, a) : first(name, a)) : lookup(`${cur.type || cur.ns}.${name}`, a);
+      if (!next || (cur?.type && !next.type)) break; // past a type, only its nested types
+      cur = next;
+      if (cur.type) hit = { full: cur.type, k, arity: cur.arity ?? a };
+    }
+    const tail = gen ? after.slice(gen[0].length) : after;
+    if (!hit) { // someone else's type, written out in full: new Stripe.ChargeService(), global::X.Y z
+      const lead = code.slice(Math.max(m.index - 40, 0), m.index), made = /\bnew\s*$/.test(lead);
+      if (parts.length > 1 && /^[A-Z]/.test(parts[0]) && !first(parts[0], null) && (made || !/^\s*\(/.test(tail))
+        && (m[1] || made || /\b(?:is|as)\s*$|\btypeof\s*\(\s*$|[<:]\s*$/.test(lead) || /^\s+@?[A-Za-z_]\w*\s*(?:[;=,){]|=>)/.test(tail))) external.add(parts.join("."));
+      continue;
+    }
+    let b = m.index - 1;
+    while (b >= 0 && /\s/.test(code[b])) b--;
+    let w0 = b; while (w0 >= 0 && /\w/.test(code[w0])) w0--;
+    const before = code.slice(Math.max(m.index - 120, 0), m.index), prevWord = w0 < b ? code.slice(w0 + 1, b + 1) : undefined;
+    if (prevWord && CS_TYPE_WORDS.has(prevWord)) continue; // the name being declared
+    if (hit.k === parts.length - 1 && !attr) {
+      if (/^\s*\(/.test(tail) && !/\b(?:new|operator)\s*$/.test(before)) continue; // a call, or a method's name
+      if (/^\s*:(?!:)/.test(tail) && /[[({,]\s*$/.test(before)) continue; // a named argument, a property pattern { Order: 1 }
+      if (/^\s*=(?![=>])/.test(tail)) continue; // Order = 1: assigned to, so a member or a variable
+      if (CS_VALUE_NEXT.test(tail) && !/\b(?:is|as)\s*$/.test(before) && !/:\s*$/.test(before)) continue; // return Order; Order > 0
+      if (/^\s*(?:=>|[{;,)])/.test(tail) && (/(?:(?<!=)>|[?\]])\s*$/.test(before) || (prevWord && !CS_NOT_TYPE.has(prevWord) && /\w\s+$/.test(before)))) continue; // int Order;
+    }
+    add(hit.full, hit.arity);
+  }
+  // Extension methods: `.AddShop(` where a namespace in view declares one taking that many arguments (and type
+  // arguments, when the call spells them out): `locks.Remove(key)` isn't `Remove<TC>(this Entity e)`.
+  const seen = [...new Set([...w.spaces.flatMap(csPrefixes), ...usings])].map((ns) => csExt.get(ns)).filter(Boolean);
+  if (seen.length) for (const m of code.matchAll(new RegExp(String.raw`\.\s*(\w+)\s*(${CS_GEN})?\s*\(`, "g"))) {
+    let n = -1;
+    for (const by of seen) for (const x of by.get(m[1]) || []) {
+      if (n < 0) n = csArgs(code, m.index + m[0].length - 1).length;
+      if (x.file !== f && n >= x.min && n <= x.max && (!m[2] || csArity(m[2]) === x.arity)) local.add(x.file);
+    }
+  }
+  return { local: [...local], external: [...external] };
+}
+// Swift: modules are SwiftPM targets, read from each Package.swift as text (it is code, so it is never run), and
+// outside every target, the folder a file sits in: the first folder below the one that holds the .xcodeproj (below the
+// repo root when there is none). Files a package's targets don't take (a script, an example) are no module: they see
+// only their own folder, unless an .xcodeproj is as near to them as the Package.swift. A file sees every name its own
+// module declares at the top level without an import, and through `import` (`@testable import X`, `import struct X.Y`,
+// and what those modules `@_exported import`) the names of other modules. So it links to the files that declare the
+// types it names and the top-level functions it calls: in its own module first, then in the modules it imports, and by
+// qualified name (`Core.Plan`; a type named like its module hides the module, as in Swift, where the file can see that
+// type). `extension Plan` links to the file that declares Plan. A type declared in an extension (`extension Editor {
+// struct Toolbar {} }`) is found as `Editor.Toolbar`, and as `Toolbar` inside Editor and its extensions, before any
+// other Toolbar. A private or fileprivate top-level declaration is its own file's only, and a name the file declares
+// itself (a nested type, a member, a generic parameter) stays in the file. An import of a module the repo doesn't have
+// is outside, named as written (`FoundationModels`, `Alamofire`).
+// Only code names things: comments (nested /* */ too), strings (regular, multi-line and raw; interpolations keep their
+// code), extended regex literals (`#/…/#` where a value starts), import lines and #if conditions are taken out first. A
+// member (`x.Plan`), a declared name and an argument label are not references, and a lowercase name is one only as a
+// call (`f(…)`, `f { … }`).
+// Not read: Xcode targets whose module isn't their folder (one target over several folders, or several in one),
+// manifests that compute their targets, a target's `sources:` and `exclude:`, members added in extensions, names made
+// by macros, regex literals between bare slashes (`/\d+/`), calls into the repo's C targets, module names with letters
+// outside ASCII, and types only inferred (`let x = make()` doesn't name the type make() returns). A repo type named
+// like an SDK type (List, App) also gets arrows from uses of the SDK type.
+// Interpolations nest. Deeper than this (no real file is), strings inside a hole are not followed and its code names
+// nothing, so a crafted file still reads in linear time.
+const SW_DEEPEST = 64;
+function swString(text, i, depth = 0) { // from the #s or " that open a string to just past its close; holes are interpolations
+  let p = i;
+  while (text[p] === "#") p++;
+  if (text[p] !== '"') return null;
+  const hashes = "#".repeat(p - i);
+  // """ opens a multi-line string only at the end of its line: #"""# is a one-line raw string that holds a quote
+  const multi = text.startsWith('"""', p) && (!hashes || /^[ \t]*(\r?\n|$)/.test(text.slice(p + 3, p + 200)));
+  const close = (multi ? '"""' : '"') + hashes, esc = "\\" + hashes, holes = [];
+  let j = p + (multi ? 3 : 1), lines = 0;
+  while (j < text.length) {
+    if (text.startsWith(close, j)) return { end: j + close.length, holes, lines };
+    if (text.startsWith(esc, j)) {
+      const k = j + esc.length;
+      if (text[k] === "(") {
+        const e = swParenEnd(text, k, multi, depth + 1);
+        holes.push({ from: k + 1, to: e });
+        if (text[e] !== ")") { j = e; break; } // a one-line string's hole ends with its line, as in Swift's lexer
+        j = e + 1;
+        continue;
+      }
+      j = k + 1; // an escaped character: \" \\ \n
+      continue;
+    }
+    if (text[j] === "\n") { if (!multi) break; lines++; }
+    j++;
+  }
+  return { end: Math.min(j, text.length), holes, lines };
+}
+function swParenEnd(text, i, multi, depth) { // the ) that closes the ( at i, past strings inside (in a one-line string, or its line's end)
+  for (let d = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "\n" && !multi) return i;
+    if (c === "#" && depth <= SW_DEEPEST) { let p = i; while (text[p] === "#") p++; if (text[p] !== '"') { i = p - 1; continue; } i = Math.max(i, p - 11); } // a raw string, as swScan reads one
+    if ((c === '"' || c === "#") && depth <= SW_DEEPEST) { const s = swString(text, i, depth); if (s) { i = s.end - 1; continue; } }
+    if (c === "(") d++; else if (c === ")" && --d === 0) return i;
+  }
+  return text.length;
+}
+function swScan(text, depth = 0) { // the code with comments and strings taken out: a string leaves "" and the code of its holes
+  let code = "";
+  const n = text.length, next = new Map(); // a string -> where it next occurs: searched left to right, each part of the text once
+  const nextAt = (s, from) => { const k = next.get(s); if (k !== undefined && (k < 0 || k >= from)) return k; const at = text.indexOf(s, from); next.set(s, at); return at; };
+  for (let i = 0; i < n; ) {
+    const c = text[i];
+    if (c === "/" && text[i + 1] === "/") { const e = text.indexOf("\n", i); i = e < 0 ? n : e; code += " "; continue; }
+    if (c === "/" && text[i + 1] === "*") { // block comments nest in Swift
+      let d = 0, j = i;
+      while (j < n) {
+        if (text.startsWith("/*", j)) { d++; j += 2; } else if (text.startsWith("*/", j)) { j += 2; if (--d === 0) break; } else j++;
+      }
+      code += text.slice(i, j).replace(/[^\n]/g, "") + " ";
+      i = j;
+      continue;
+    }
+    // an extended regex literal, #/…/#, where a value starts: its braces and quotes are pattern. It ends on its line, unless
+    // #/ ends the line.
+    if (c === "#" && /^#+\//.test(text.slice(i, i + 12)) && /[\s(\[{,:=!&|?;<>]/.test(text[i - 1] ?? " ")) {
+      const h = text.slice(i, i + 12).match(/^#+/)[0], from = i + h.length + 1, e = nextAt("/" + h, from), eol = nextAt("\n", from);
+      if (e > 0 && (eol < 0 || e < eol || /^[ \t]*\r?$/.test(text.slice(from, eol)))) { code += '""' + text.slice(i, e).replace(/[^\n]/g, ""); i = e + h.length + 1; continue; }
+    }
+    if (c === '"' || (c === "#" && /^#+"/.test(text.slice(i, i + 12)))) {
+      const s = swString(text, i, depth);
+      if (s) {
+        code += '""';
+        for (const h of s.holes) code += depth < SW_DEEPEST ? ` (${swScan(text.slice(h.from, h.to), depth + 1)}) ` : " ";
+        code += "\n".repeat(s.lines);
+        i = s.end;
+        continue;
+      }
+    }
+    if (c === "\x60") { // `default` is a name; a raw identifier with other characters (`Plan starts empty`) names nothing
+      const e = text.slice(i + 1, i + 256).search(/[\x60\n]/);
+      if (e > 0 && text[i + 1 + e] === "\x60") { const name = text.slice(i, i + e + 2); code += /^\x60[A-Za-z_]\w*\x60$/.test(name) ? name : " "; i += e + 2; continue; }
+    }
+    code += c; i++;
+  }
+  return code;
+}
+// Targets, from each Package.swift (and Package@swift-6.0.swift): `.target(name: "Core", path: "Sources/Core")`, or the
+// target's own folder in the first of SwiftPM's predefined folders the package has: Sources, Source, src, srcs (tests look
+// in Tests first, plugins in Plugins). Since tools 5.9 a package's only target of its kind may be the whole folder. A
+// `.target(name:)` in a dependency list is the same target again, so names are kept once (a real `path:` wins). The
+// module is the target's name with other characters as _ (a first digit too: 3D is _D), kept apart from a module of the
+// same name in another package or project (ios/Runner and macos/Runner): an import finds the one in its own package or
+// project first, then any (a local package elsewhere in the repo).
+const SW_SOURCES = ["Sources", "Source", "src", "srcs"];
+const SW_TARGET_DIRS = { target: SW_SOURCES, executableTarget: SW_SOURCES, macro: SW_SOURCES, testTarget: ["Tests", ...SW_SOURCES], plugin: ["Plugins"] };
+const swTargets = [], swPackageDirs = [], swModuleName = (name) => name.replace(/\W/g, "_").replace(/^\d/, "_");
+const swSorted = [...repoFiles].sort(), swFolders = new Map(); // a package's folders, each with what is below it
+const swFilesUnder = (root) => { // the files below a folder: a run of the sorted list
+  if (!root) return swSorted;
+  let lo = 0, hi = swSorted.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (swSorted[mid] < root + "/") lo = mid + 1; else hi = mid; }
+  let end = lo;
+  while (end < swSorted.length && swSorted[end].startsWith(root + "/")) end++;
+  return swSorted.slice(lo, end);
+};
+for (const pf of repoFiles.filter((f) => /^Package(@swift-[\d.]+)?\.swift$/.test(path.posix.basename(f)))) {
+  const root = path.posix.dirname(pf) === "." ? "" : path.posix.dirname(pf);
+  swPackageDirs.push(root);
+  const folders = new Set();
+  for (const f of swFilesUnder(root)) { const rel = root ? f.slice(root.length + 1) : f; for (let i = rel.indexOf("/"); i > -1; i = rel.indexOf("/", i + 1)) folders.add(rel.slice(0, i)); }
+  const has = (dir) => folders.has(dir);
+  let raw;
+  try { raw = fs.readFileSync(path.join(repo, pf), "utf8"); } catch { continue; }
+  const text = raw.replace(/("(?:\\.|[^"\\\n])*")|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m, s) => s ?? ""); // comments out, strings kept
+  const masked = text.replace(/"(?:\\.|[^"\\\n])*"/g, (s) => '"' + "_".repeat(s.length - 2) + '"'); // a ")" in a string closes nothing
+  const found = new Map();
+  for (const m of masked.matchAll(/\.(target|executableTarget|testTarget|macro|plugin)\s*\(/g)) {
+    const open = m.index + m[0].length - 1, args = topLevel(text.substr(open + 1, block(masked, open).length));
+    const arg = (k) => (args.map((a) => a.match(new RegExp(`^${k}\\s*:\\s*"([^"]*)"`))).find(Boolean) || [])[1];
+    const name = arg("name");
+    if (!name || (found.has(name) && !arg("path"))) continue;
+    const dirs = SW_TARGET_DIRS[m[1]];
+    found.set(name, { name, path: arg("path"), base: dirs.find(has) ?? dirs[0], kind: m[1] === "testTarget" || m[1] === "plugin" ? m[1] : "" });
+  }
+  const tools = raw.match(/^\s*\/\/\s*swift-tools-version\s*:\s*(\d+)\.(\d+)/), whole = !!tools && (+tools[1] > 5 || (+tools[1] === 5 && +tools[2] >= 9));
+  const kinds = new Map();
+  for (const t of found.values()) kinds.set(t.kind, (kinds.get(t.kind) || 0) + 1);
+  for (const t of found.values()) {
+    const own = t.path ?? `${t.base}/${t.name}`;
+    const alone = whole && !t.path && !has(own) && kinds.get(t.kind) === 1;
+    const dir = path.posix.normalize(path.posix.join(root || ".", alone ? t.base : own)).replace(/\/$/, "");
+    swTargets.push({ root, name: swModuleName(t.name), dir: dir === "." ? "" : dir });
+  }
+}
+const swXcodeDirs = [...new Set(repoFiles.filter((f) => f.includes(".xcodeproj/")).map((f) => path.posix.dirname(f.slice(0, f.indexOf(".xcodeproj/")))))]
+  .map((d) => (d === "." ? "" : d)).sort((a, b) => b.length - a.length);
+swPackageDirs.sort((a, b) => b.length - a.length);
+// A module is its package's or project's folder and its name: "Packages/Models\0Models"
+const swKey = (root, name) => `${root}\0${name}`, swNameOf = (key) => key.slice(key.indexOf("\0") + 1), swRootOf = (key) => key.slice(0, key.indexOf("\0"));
+const swTargetAt = new Map(), swProjects = new Set(swXcodeDirs), swPackages = new Set(swPackageDirs);
+for (const t of swTargets) if (!swTargetAt.has(t.dir)) swTargetAt.set(t.dir, t);
+const swDeepest = (f, at) => { // the deepest of these folders that holds f
+  for (let d = path.posix.dirname(f); ; d = path.posix.dirname(d)) { const k = d === "." ? "" : d; if (at.has(k)) return at instanceof Map ? at.get(k) : k; if (!k) return undefined; }
+};
+function swModuleOf(f) {
+  const best = swDeepest(f, swTargetAt);
+  if (best) return swKey(best.root, best.name);
+  const project = swDeepest(f, swProjects), pkg = swDeepest(f, swPackages);
+  const own = pkg !== undefined && (project === undefined || pkg.length > project.length); // in a package, in none of its targets
+  const base = own ? pkg : project ?? "", rest = base ? f.slice(base.length + 1) : f, dir = rest.includes("/") ? rest.slice(0, rest.indexOf("/")) : "";
+  if (own) return swKey(dir ? (base ? base + "/" : "") + dir : base, ""); // its folder's files see each other, and no import finds them
+  return swKey(base, swModuleName(dir));
+}
+const SW_MODS = String.raw`(?:(?:public|internal|fileprivate|private|open|package|final|indirect|nonisolated|distributed|static|class|override|mutating|nonmutating|convenience|required|lazy|dynamic|weak|unowned|optional|prefix|postfix|infix|consuming|borrowing)(?:[ \t]*\([^)\n]{0,24}\))?\s+){0,10}`;
+const SW_DECL = new RegExp(String.raw`(?<![\w.$])(${SW_MODS})(class|struct|enum|protocol|actor|typealias|extension|func|var|let|macro)[ \t]+\x60?([A-Za-z_]\w*)`, "g");
+// An import line, to the end of the line: `@testable import Core`, `public import struct Foundation.Date`
+const SW_IMPORT = /^[ \t]*(?:@\w+(?:\([^)\n]*\))?[ \t]+)*(?:(?:public|package|internal|fileprivate|private)[ \t]+)?import[ \t]+(?:(?:typealias|struct|class|enum|protocol|let|var|func)[ \t]+)?(\w+)[^\n]*/gm;
+// What a file declares (top level: what others can see; anywhere: what stays in the file), what it extends (Editor, or
+// Editor.Toolbar), the types it declares inside a top-level extension (Editor.Toolbar), and what it imports. Import lines
+// and #if conditions (`canImport(UIKit)`, `os(Linux)`) name modules and platforms, not types: they are blanked.
+function swWalk(text) {
+  let code;
+  try { code = swScan(text.replace(/^\uFEFF/, "")); } catch { code = ""; } // a file the reader can't take loses only its own arrows, not the map
+  const imports = [], exported = [];
+  code = code.replace(SW_IMPORT, (m, x) => { imports.push(x); if (/@_exported\b/.test(m)) exported.push(x); return " ".repeat(m.length); })
+    .replace(/^[ \t]*#(?:if|elseif)\b[^\n]*/gm, (m) => " ".repeat(m.length));
+  const top = [], own = new Set(), ext = [], at = new Set(), nested = [], types = [];
+  let d = 0, k = 0, next = null, inExt = null; // next: the extension whose { comes next; inExt: the one whose body this is
+  for (const m of code.matchAll(SW_DECL)) {
+    for (; k < m.index; k++) {
+      if (code[k] === "{") { if (d++ === 0) { inExt = next; next = null; } }
+      else if (code[k] === "}" && d > 0 && --d === 0) inExt = null;
+    }
+    const name = m[3], nameAt = m.index + m[0].length - name.length;
+    if (m[2] === "extension") {
+      if (d === 0) { next = name + code.slice(nameAt + name.length, nameAt + name.length + 200).match(/^(?:\s*\.\s*\x60?[A-Za-z_]\w*\x60?)*/)[0].replace(/[\s\x60]/g, ""); ext.push(next); }
+      continue;
+    }
+    if (d === 0) next = null;
+    own.add(name); at.add(nameAt);
+    const open = !/\b(?:private|fileprivate)\b/.test(m[1]);
+    if (d === 0 && open) top.push(name);
+    if (d === 0 && /^(?:class|struct|enum|protocol|actor)$/.test(m[2])) types.push(name);
+    else if (d === 1 && inExt && open && /^(?:class|struct|enum|protocol|actor|typealias)$/.test(m[2])) nested.push(`${inExt}.${name}`);
+  }
+  // names bound here: generic parameters (struct Box<Value>, func map<T: P>, init<T>) and associated types
+  for (const m of code.matchAll(/(?:\b(?:init|subscript)|\b(?:class|struct|enum|actor|protocol|typealias|func)[ \t]+\x60?[A-Za-z_]\w*\x60?)[ \t]*<([^<>]*(?:<[^<>]*>[^<>]*)*)>/g))
+    for (const g of m[1].split(",")) { const x = g.trim().match(/^(?:each[ \t]+)?([A-Za-z_]\w*)/); if (x) own.add(x[1]); }
+  for (const m of code.matchAll(/\bassociatedtype[ \t]+([A-Za-z_]\w*)/g)) own.add(m[1]);
+  return { code, top, own, ext, at, nested, types, imports, exported };
+}
+// A .docc catalog's code (tutorial listings) and a playground aren't built into a module: they declare and link nothing.
+const SW_NOT_SOURCE = /(?:^|\/)[^/]+\.(?:docc|playground)\//;
+// file -> walk (and its module); module -> top-level name -> [file]; module -> Outer.Inner -> [file], for the types
+// declared in extensions; module -> the modules it re-exports with @_exported import
+const swInfo = new Map(), swNames = new Map(), swNested = new Map(), swExports = new Map();
+for (const f of files) if (langOf(f) === "swift" && !SW_NOT_SOURCE.test(f)) {
+  const w = { ...swWalk(src.get(f)), mod: swModuleOf(f) };
+  swInfo.set(f, w);
+  const by = swNames.get(w.mod) || swNames.set(w.mod, new Map()).get(w.mod);
+  for (const name of w.top) (by.get(name) || by.set(name, []).get(name)).push(f);
+  for (const x of w.exported) (swExports.get(w.mod) || swExports.set(w.mod, new Set()).get(w.mod)).add(x);
+}
+const swDeclaredIn = new Map(); // top-level name -> the modules that declare it
+for (const [mod, by] of swNames) for (const name of by.keys()) (swDeclaredIn.get(name) || swDeclaredIn.set(name, []).get(name)).push(mod);
+const swKeys = new Map(); // module name -> its modules, one per package or project that has it
+for (const k of new Set([...swTargets.map((t) => swKey(t.root, t.name)), ...swNames.keys()])) if (swNameOf(k)) (swKeys.get(swNameOf(k)) || swKeys.set(swNameOf(k), []).get(swNameOf(k))).push(k);
+const swModules = new Set(swKeys.keys());
+const swModule = (name, root) => { const all = swKeys.get(name) || [], mine = all.filter((k) => swRootOf(k) === root); return mine.length ? mine : all; };
+// A type named so that the file sees, in its module or one it imports: then Core.Editor is that type's Editor, not module Core's
+const swSeesType = (w, name) => [w.mod, ...w.imports.flatMap((x) => swModule(x, swRootOf(w.mod)))].some((k) => swNames.get(k)?.has(name));
+for (const [f, w] of swInfo) for (const p of w.nested) { // `extension Core.Editor` declares Editor's types, as `extension Editor` does
+  const [head, ...rest] = p.split("."), key = rest.length > 1 && swModules.has(head) && !swSeesType(w, head) ? rest.join(".") : p;
+  const by = swNested.get(w.mod) || swNested.set(w.mod, new Map()).get(w.mod);
+  (by.get(key) || by.set(key, []).get(key)).push(f);
+}
+const swNestedKeys = [...swNested.values()].flatMap((by) => [...by.keys()]);
+const swOuter = new Set(swNestedKeys.map((p) => p.slice(0, p.indexOf("."))));
+const swChildren = new Map(); // module -> Editor -> Toolbar -> [file]: the same types, by the type they are declared in
+for (const [mod, by] of swNested) for (const [p, list] of by) {
+  const i = p.lastIndexOf("."), parents = swChildren.get(mod) || swChildren.set(mod, new Map()).get(mod);
+  (parents.get(p.slice(0, i)) || parents.set(p.slice(0, i), new Map()).get(p.slice(0, i))).set(p.slice(i + 1), list);
+}
+// Contextual keywords that open a block, and the conditions before one (`if ready {`, `for x in xs {`): not trailing-closure calls
+const SW_BLOCK_WORD = /^(?:get|set|willSet|didSet|init|deinit|do|else|repeat|defer|catch|switch|if|guard|while|for|in|return|throws|rethrows|async|some|any|where)$/;
+const SW_CONDITION = /\b(?:if|while|guard|switch|where|case|catch)\b[^{};\n]*$|\bfor\b[^{};\n]*\bin\b[^{};\n]*$/;
+function swImports(f, text) {
+  if (SW_NOT_SOURCE.test(f)) return { local: [], external: [] };
+  // from the text given, not the index: history scans old versions of files, some no longer in the tree
+  const w = src.get(f) === text && swInfo.has(f) ? swInfo.get(f) : { ...swWalk(text), mod: swModuleOf(f) };
+  const local = new Set(), external = new Set(), seen = new Set(), root = swRootOf(w.mod);
+  const see = (first) => { // a module and what it re-exports, in that order (a stack: a chain may be thousands long)
+    for (const stack = [first]; stack.length; ) {
+      const k = stack.pop();
+      if (k === w.mod || seen.has(k)) continue;
+      seen.add(k);
+      const next = [...(swExports.get(k) || [])].flatMap((y) => swModule(y, swRootOf(k)));
+      for (let i = next.length - 1; i >= 0; i--) stack.push(next[i]);
+    }
+  };
+  for (const x of w.imports) { const mods = swModule(x, root); if (mods.length) mods.forEach(see); else external.add(x); }
+  for (const x of swExports.get(w.mod) || []) swModule(x, root).forEach(see); // the module's own @_exported imports reach all its files
+  const find = (mod, name) => swNames.get(mod)?.get(name) || [];
+  const inner = (p) => [w.mod, ...seen].flatMap((x) => swNested.get(x)?.get(p) || []);
+  const add = (list) => { for (const g of list) if (g !== f) local.add(g); };
+  const resolve = (name) => { const mine = find(w.mod, name); return mine.length ? mine : (swDeclaredIn.get(name) || []).filter((x) => seen.has(x)).flatMap((x) => find(x, name)); };
+  const moduleOnly = (name) => swModules.has(name) && !resolve(name).length;
+  const chained = new Set();
+  const chain = (head, tail) => { // Editor.Toolbar.Item: Editor.Toolbar, then Editor.Toolbar.Item, while the names are types
+    for (const seg of tail) { if (!/^_*[A-Z]/.test(seg) || chained.has((head += "." + seg))) break; chained.add(head); add(inner(head)); }
+  };
+  // the types this file extends or declares: inside them, Toolbar can be a type an extension of Editor declares
+  const exts = [...w.ext.map((p) => { const [head, ...tail] = p.split("."); return tail.length && moduleOnly(head) ? tail.join(".") : p; }), ...w.types];
+  // Toolbar, from inside Editor or another extension of it (or of Editor.Item): Editor's Toolbar before any other
+  const scoped = new Map(), scopes = new Set(); // Toolbar -> [file], from the first of these types that has one
+  for (const p of exts) for (let q = p; q && !scopes.has(q); q = q.slice(0, Math.max(0, q.lastIndexOf(".")))) {
+    scopes.add(q);
+    const here = new Map();
+    for (const x of [w.mod, ...seen]) for (const [n, list] of swChildren.get(x)?.get(q) || []) here.set(n, [...(here.get(n) || []), ...list]);
+    for (const [n, list] of here) if (!scoped.has(n)) scoped.set(n, list);
+  }
+  for (const p of w.ext) {
+    let [head, ...tail] = p.split(".");
+    if (tail.length && moduleOnly(head)) { add(swModule(head, root).flatMap((k) => find(k, tail[0]))); [head, ...tail] = tail; } // extension Core.Plan
+    else if (!w.own.has(head)) add(resolve(head));
+    chain(head, tail);
+  }
+  const code = w.code, done = new Set();
+  for (const m of code.matchAll(/(?<![\w$])\x60?([A-Za-z_]\w*)\x60?/g)) {
+    const name = m[1], i = m.index + (code[m.index] === "\x60" ? 1 : 0), end = m.index + m[0].length;
+    if (w.at.has(i)) continue;
+    const type = /^_*[A-Z]/.test(name);
+    if (!swModules.has(name) && !resolve(name).length && !(type && (swOuter.has(name) || scoped.has(name)))) continue; // nothing of ours
+    let b = m.index - 1;
+    while (b >= 0 && /\s/.test(code[b])) b--;
+    if (code[b] === "." && code.slice(b - 2, b) !== "..") continue; // a member, or the tail of a qualified name (read at its head); not 0...Max
+    const after = code.slice(end, end + 160);
+    const tail = type || swModules.has(name) ? (after.match(/^(?:\s*\.\s*\x60?[A-Za-z_]\w*\x60?)+/)?.[0] || "").split(".").slice(1).map((s) => s.replace(/[\s\x60]/g, "")) : [];
+    if (moduleOnly(name)) { // Core.Plan: a module, then one of its names (Core.Editor.Toolbar: a type in an extension of it)
+      const mods = swModule(name, root);
+      if (tail.length) add(mods.flatMap((k) => find(k, tail[0])));
+      for (let n = 1, p = tail[0]; n < tail.length; n++) { p += "." + tail[n]; add(mods.flatMap((k) => swNested.get(k)?.get(p) || [])); }
+      continue;
+    }
+    if (type) chain(name, tail); // Editor.Toolbar: a type declared in an extension of Editor
+    if (w.own.has(name) || done.has(name)) continue; // declared here: its own types, a nested type, a member, a local
+    // lowercase: only a call can be a top-level function: f(…), or f { … } where that isn't a block (`get {`, `if ready {`)
+    if (!type && !/^\s*\(/.test(after) && !(/^[ \t]*\{/.test(after) && !SW_BLOCK_WORD.test(name) && !SW_CONDITION.test(code.slice(Math.max(0, m.index - 120), m.index)))) continue;
+    if (/^\s*:(?!:)/.test(after) && /[(,]\s*$/.test(code.slice(Math.max(m.index - 80, 0), m.index))) continue; // an argument label
+    const hit = (type && scoped.get(name)) || resolve(name);
+    if (hit.length) { add(hit); done.add(name); }
+  }
+  return { local: [...local], external: [...external] };
+}
+const importsOf = { js: jsImports, jvm: jvmImports, py: pyImports, cpp: cppImports, go: goImports, rs: rsImports, php: phpImports, ex: exImports, cs: csImports, swift: swImports };
 const scanImports = (f, text) => importsOf[langOf(f)]?.(f, text) ?? { local: [], external: [] };
 
 // 3b. Tables: read from Drizzle (pgTable/mysqlTable/sqliteTable), JPA @Entity classes, SQL CREATE TABLE and Prisma models.
@@ -831,7 +1520,7 @@ for (const t of tables.values()) t.refs = [...new Set(t.refs.map((r) => (tables.
 const COMMENT = /^(?:\/\*\*?([\s\S]*?)\*\/|((?:\/\/[^\n]*\n?)+)|"""([\s\S]*?)"""|'''([\s\S]*?)'''|((?:#[^\n]*\n?)+))/;
 const BANNER = /^(copyright|licen[cs]e|spdx)|copyright\s*(\(c\)|©|\d{4})|©|all rights reserved|confidential|proprietary|licensed under|spdx-license|permission is hereby granted|this file is part of/i;
 // Comments for tools, not people: lint and type-check switches, editor modelines, coverage hints.
-const DIRECTIVE = /^(eslint|deno-lint|deno-fmt|tslint|jshint|jslint|biome-ignore|prettier-ignore|istanbul|c8|@ts-|ts-(no)?check|global |noinspection|pylint|mypy|type:|noqa|flake8|pragma|fmt:|-\*-|vim?:|@flow|@jsx|@refresh|@vitest-environment|@jest-environment|phpcs:|phpstan-|psalm-)/; // lowercase, as tools write them: "Global …" is prose
+const DIRECTIVE = /^(eslint|deno-lint|deno-fmt|tslint|jshint|jslint|biome-ignore|prettier-ignore|istanbul|c8|@ts-|ts-(no)?check|global |noinspection|pylint|mypy|type:|noqa|flake8|pragma|fmt:|-\*-|vim?:|@flow|@jsx|@refresh|@vitest-environment|@jest-environment|phpcs:|phpstan-|psalm-|<auto-generated|ReSharper (?:disable|restore)|swiftlint:|swiftformat:|swift-format-ignore|sourcery:|periphery:)/; // lowercase, as tools write them: "Global …" is prose
 const DOC_TAG = /^@(description|file|fileoverview|overview)\b:?\s*/i;
 let summaryIgnore = null;
 try { if (model.summaryIgnore) summaryIgnore = new RegExp(model.summaryIgnore, "i"); }
@@ -843,6 +1532,54 @@ const PHP_ATTR = new RegExp(String.raw`^(?:[ \t]*#${phpBrackets(4)})+`, "gm");
 // defined( 'ABSPATH' ) || exit;  or  if ( ! defined( 'ABSPATH' ) ) exit;  (or { exit; }), with the comment that explains it,
 // after it on the same line or on the line above.
 const PHP_GUARD = /(?:^[ \t]*(?:\/\/|#)[^\n]*\b(?:(?:accessed|called|loaded) directly|direct (?:file )?access)\b[^\n]*\n)?^[ \t]*(?:!?\s*\\?defined\s*\([^)]*\)\s*(?:\|\||&&|or\b|and\b)\s*(?:exit|die)\b[^;]*;|if\s*\(\s*!\s*\\?defined\s*\([^)]*\)\s*\)\s*(?:\{[^}]*\}|(?:exit|die|return)\b[^;]*;))(?:[ \t]*(?:(?:\/\/|#)[^\n]*|\/\*[^\n]*?\*\/))?/gim;
+// [Obsolete("x")], [Route("a/[controller]")]: attribute lines above a type, one level of brackets inside, strings allowed
+const CS_ATTR = /^[ \t]*\[(?:[^\[\]"]|"(?:\\.|[^"\\])*"|\[[^\[\]]*\])*\][ \t]*$/gm;
+// A run of /// lines becomes one // line: the text of <summary> (or all of it), crefs as their last name, tags dropped.
+// A /** */ block that holds XML doc tags is read the same way.
+const csDocs = (body) => body.replace(/(?:^[ \t]*\/\/\/[^\n]*(?:\n|$))+|^[ \t]*\/\*\*(?:(?!\*\/)[\s\S])*?<summary>[\s\S]*?\*\//gm, (run) => {
+  let t = run.startsWith("/**") || /^\s*\/\*\*/.test(run) ? run.replace(/^\s*\/\*\*|\*\/\s*$/g, "").replace(/^[ \t]*\* ?/gm, "") : run.replace(/^[ \t]*\/\/\/ ?/gm, "");
+  const s = t.match(/<summary>([\s\S]*?)<\/summary>/i);
+  if (s) t = s[1];
+  t = t.replace(/<(see|seealso)\b[^>]*?(?<!\/)>([\s\S]*?)<\/\1>/g, "$2") // <see cref="Foo">the foo client</see>: its text
+    .replace(/<(?:see|seealso)\s+href="([^"]*)"\s*\/>/g, "$1")
+    .replace(/<(?:see|seealso|paramref|typeparamref)\s+(?:cref|langword|name)="(?:\w:)?([^"]*)"\s*\/>/g, (m, x) => x.replace(/\{.*\}|\(.*\)/g, "").split(".").pop())
+    .replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+  return t ? `// ${t}\n` : "";
+});
+// The licence blocks swift.org projects open with, each between two "//===----…===//" rules ("-*- swift -*-" in the first).
+const SW_LICENSE = /^(?:\s*\/\/={3}[^\n]*\n(?:\/\/[^\n]*\n)*?\/\/={3}[^\n]*\n)+/;
+// Xcode's file header: an optional "//" line, "//  Foo.swift" (the file's name, not a sentence that ends in one), then its
+// other "//" lines (not "///" docs) up to the gap.
+const SW_HEADER = /^\s*(?:\/\/[ \t]*\r?\n)?\/\/(?:[ \t]{2,}\S[^\n]*?|[ \t]*[^\s/]+)\.swift[ \t]*\r?\n(?:\/\/(?!\/)[^\n]*\n)*/;
+// Lines no summary should come from: the swift-tools-version line and the sentence `swift package init` writes under it,
+// `// MARK:` lines, and tool directives (`// swiftlint:disable all`, also just above a `///` doc).
+const SW_NOT_SUMMARY = /^[ \t]*\/\/ ?swift-tools-version[^\n]*$|^[ \t]*\/\/ The swift-tools-version declares[^\n]*$|^[ \t]*\/\/[ \t]*MARK:[^\n]*$|^[ \t]*\/\/[ \t]*(?:swiftlint:|swiftformat:|swift-format-ignore|sourcery:|periphery:)[^\n]*$/gim;
+// A run of // comments (not /// docs) that opens a line by saying the file is generated ("Generated using Sourcery",
+// "DO NOT EDIT") goes as a whole, as the banner it is.
+const SW_GENERATED = /^[ \t]*\/\/\/*[ \t]*(?:@generated\b|this (?:file|code|source)(?: (?:is|was|has been))?(?: automatically| auto-?)? ?generated\b|(?:automatically|auto-?) ?generated\b|generated (?:by|with|using|from|file)\b|code generated\b|do not edit\b)/i;
+function swDropGenerated(body) {
+  const ls = body.split("\n"), comment = (l) => /^[ \t]*\/\/(?!\/(?!\/))/.test(l);
+  for (let i = 0; i < ls.length; i++) {
+    if (!comment(ls[i])) continue;
+    let j = i;
+    while (j < ls.length && comment(ls[j])) j++;
+    if (ls.slice(i, j).some((l) => SW_GENERATED.test(l))) ls.fill("", i, j);
+    i = j - 1;
+  }
+  return ls.join("\n");
+}
+// Import lines and the attribute lines just above them (`@testable` on a line of its own), in one pass over the lines.
+function swDropImports(body) {
+  const out = [];
+  let attrs = [];
+  for (const l of body.split("\n")) {
+    if (/^[ \t]*(?:@\w+(?:\([^)\n]*\))?[ \t]*)+\r?$/.test(l)) attrs.push(l);
+    else if (/^[ \t]*(?:@\w+(?:\([^)\n]*\))?[ \t]+)*(?:(?:public|package|internal|fileprivate|private)[ \t]+)?import[ \t]/.test(l)) { attrs = []; out.push(""); }
+    else { for (const a of attrs) out.push(a); out.push(l); attrs = []; }
+  }
+  for (const a of attrs) out.push(a);
+  return out.join("\n");
+}
 function summaryOf(f, text) {
   let body = text.replace(/^\s*(["']use (client|server)["'];?\s*)/, "");
   if (langOf(f) === "js") body = body.replace(/^\s*import[\s\S]*?from\s*["'][^"']+["'];?|^\s*import\s*["'][^"']+["'];?/gm, "");
@@ -851,10 +1588,17 @@ function summaryOf(f, text) {
   // PHP: the description sits on the class, below the open tag, declare(), namespace and use lines, attributes and the
   // "direct access" guard WordPress files start with.
   else if (langOf(f) === "php") body = body.replace(/^#![^\n]*\n/, "").replace(/^\s*<\?php\b/i, "").replace(PHP_ATTR, "").replace(PHP_GUARD, "").replace(/^\s*declare\s*\([^)]*\)\s*;|^\s*(namespace|use)\s[^;{]*(\{[^}]*\})?\s*;/gm, "");
+  // C#: the <summary> of the first type, below usings, the namespace line, #nullable and attributes
+  else if (langOf(f) === "cs") body = csDocs(body.replace(/^\uFEFF/, "").replace(/^\s*\/\/\s*<copyright\b[\s\S]*?<\/copyright>[^\n]*\n?/, "").replace(/^[ \t]*#[^\n]*$/gm, "").replace(/^[ \t]*(?:global\s+)?using\s[^;\n]*;[ \t]*$/gm, "")
+    .replace(/^[ \t]*namespace\s[^;{\n]*;?[ \t]*$/gm, "").replace(/^\s*\{[ \t]*$/m, "").replace(CS_ATTR, ""));
   else if (langOf(f) === "ex") { // the @moduledoc, else the comments above or just inside the first defmodule
     const d = text.match(/@moduledoc\s+~?[sS]?("""[\s\S]*?"""|"(?:\\.|[^"\\])*")/);
     body = d ? (d[1].startsWith('"""') ? d[1] : `"""${d[1].slice(1, -1)}"""`) : f.endsWith(".heex") ? "" : body.replace(/^\s*defmodule[^\n]*\n/, "");
   }
+  // Swift: below the swift.org licence blocks or the header Xcode writes into a new file ("//  Foo.swift", the project,
+  // "Created by …", a copyright), imports (attributed or access-levelled) and the #if lines around them.
+  else if (langOf(f) === "swift") body = swDropImports(swDropGenerated(body.replace(/^\uFEFF/, "").replace(/^#![^\n]*\n/, "")).replace(SW_NOT_SUMMARY, "")
+    .replace(SW_LICENSE, "").replace(SW_HEADER, "").replace(/^[ \t]*#(?:if|elseif|else|endif)\b[^\n]*$/gm, "")).replace(SW_LICENSE, "");
   else body = body.replace(/^\s*(package|import|from)\s[^\n]*$/gm, "").replace(/^#![^\n]*$/m, "");
   // A PHP docblock often opens with a line that only repeats the declaration ("Class OrderSync"): not a summary.
   const label = langOf(f) === "php" ? /^(?:(?:abstract|final)\s+)?(?:class|interface|trait|enum)\s+[\w\\]+\.?$/i : null;
@@ -949,6 +1693,8 @@ for (const f of files) {
   }
   if (langOf(f) === "js" || langOf(f) === "py" || langOf(f) === "ex") // raw SQL in strings: SELECT … FROM t, INSERT INTO t, UPDATE t, JOIN t
     for (const m of text.matchAll(/\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+["`]?(\w+)/g)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "SQL");
+  if (langOf(f) === "cs") // raw SQL in C# strings (Dapper, Npgsql): only the strings, so a comment that shows a query doesn't count
+    for (const s of (csInfo.get(f) || csWalk(text)).strings) for (const m of s.matchAll(/\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+(?:[\["`]?\w+[\]"`]?\.)?[\["`]?(\w+)/g)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "SQL");
   if (langOf(f) === "rs") { // SeaORM entities, and table names after a SQL keyword inside string literals (sqlx and friends)
     for (const m of text.matchAll(/\btable_name\s*=\s*"(\w+)"/g)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "maps");
     for (const s of rsStrip(text).matchAll(/"(?:\\.|[^"\\])*"/g)) for (const m of s[0].matchAll(/\b(?:from|join|into|update)\s+(?:\w+\.)?(\w+)/gi)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "SQL");
@@ -1072,7 +1818,8 @@ for (const x of externals) if (!usedExternal.has(x.id)) warnings.push(`outside s
 // 6b. History: the last N commits (first parent), each change placed on the map, arrows that appeared or went away,
 // and the diffs in a side file the page loads only when asked. Off with --no-history; --commits N, --since DATE.
 const argVal = (k) => { const i = args.indexOf(k); return i > -1 ? args[i + 1] : null; };
-const git = (a, input) => { const r = spawnSync("git", ["-C", repo, ...a], { input, maxBuffer: 1 << 30 }); return r.status === 0 ? r.stdout : null; };
+// core.quotepath=false: otherwise --numstat and diff headers print "caf\303\251.js", which matches no file on the map.
+const git = (a, input) => { const r = spawnSync("git", ["-C", repo, "-c", "core.quotepath=false", ...a], { input, maxBuffer: 1 << 30 }); return r.status === 0 ? r.stdout : null; };
 let history = null, coupling = [];
 const diffs = {};
 if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
@@ -1200,9 +1947,11 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   }
   // diffs, one git show per commit, capped per file and overall; kept out of the page
   let total = 0; const CAP_FILE = 30000, CAP_ALL = +(argVal("--diff-cap") || 3e6);
+  // The loop below finds files by their "diff --git a/… b/…" header, so the user's prefix and external-diff settings are overridden.
+  const patch = ["--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-U3", "-M"];
   if (!args.includes("--no-diffs")) for (const c of [...(branch ? [branch] : []), ...[...turns].reverse(), ...[...commits].reverse()]) {
     if (total > CAP_ALL || !c.files.length) continue;
-    let out_ = git(c.br ? ["diff", "--no-color", "-U3", "-M", c.base] : c.turn ? ["diff", "--no-color", "-U3", "-M", c.base, c.head] : ["show", "--format=", "--no-color", "-U3", "-M", "--diff-merges=first-parent", c.h]); if (!out_) continue;
+    let out_ = git(c.br ? ["diff", ...patch, c.base] : c.turn ? ["diff", ...patch, c.base, c.head] : ["show", "--format=", ...patch, "--diff-merges=first-parent", c.h]); if (!out_) continue;
     if (c.br) for (const f of c.fresh) { // new files git doesn't track yet, written as diffs by hand
       let t = ""; try { t = fs.readFileSync(path.join(repo, f), "utf8"); } catch { continue; }
       const ls = t.replace(/\n$/, "").split("\n");
@@ -1237,6 +1986,8 @@ const DECL = {
   cpp: /^\s*(#\s*define\s+\w+|(template\s*<.*>\s*)?(class|struct|union|namespace|enum(\s+class)?|using)\s+\w+|[\w~][\w:*&<>, ]*\([^)]*\)\s*(const\s*)?[{;:])/,
   go: /^(func|type|var|const)\b/,
   php: /^\s*((abstract|final|readonly)\s+)*(class|interface|trait|enum)\s+\w+|^\s*((public|protected|private|static|abstract|final)\s+)*function\s+&?\w+|^\s*namespace\s+[\w\\]+/,
+  cs: /^\s*(((public|private|protected|internal|static|sealed|abstract|partial|readonly|file|ref|unsafe)\s+)*(class|interface|struct|record|enum|delegate|namespace)\s+\w|((public|private|protected|internal|static|sealed|abstract|override|virtual|async|new|extern|unsafe|partial)\s+)+[\w<>\[\],.?() ]+\s+\w+\s*(<[^>]*>)?\s*\()/,
+  swift: new RegExp(String.raw`^\s*(@\w+(\([^)]*\))?\s+)*${SW_MODS}(class|struct|enum|protocol|actor|extension|typealias|func|init|deinit|subscript|macro)\b`),
   ex: /^\s*(defmodule|defprotocol|defimpl|defp?|defmacrop?|defguardp?|defdelegate|defstruct|defexception|schema|embedded_schema|attr|slot|use|@callback)\b/,
 };
 function outline(f, text) {

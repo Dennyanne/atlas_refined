@@ -46,7 +46,10 @@ Files in this skill's folder (the base directory shown when this skill loads):
      `"n": "–"`) edge saying what it would carry. Same for "only sometimes" steps.
    - **Groups** are modules (from the atlas where there is one). Mark the one the flow is about `"kind": "core"`.
    - **Code refs:** `"path#name"`, `"path#name:2"` (2nd declaration), `"path#Class.name"`, `"path#L10-40"`, or a bare
-     path. `name` can be a function, method, class or a constant (`"db/schema.ts#loans"` for a Drizzle table). Two or three per box at most: the functions a reader would open first.
+     path. `name` can be a function, method, class or a constant (`"db/schema.ts#loans"` for a Drizzle table).
+     `Class.name` looks inside that type, not in a comment or a string that names it; for a Swift or Rust type, in
+     every block of it in the file, in order (extensions, `impl` blocks). `Outer.Inner.name` is that `Outer`'s `Inner`
+     (in Swift, also `extension Outer.Inner`). Two or three per box at most: the functions a reader would open first.
    - **No secrets:** never a key, token or password value in a payload; name env vars by key only. The build masks
      secret-looking values, but don't rely on it.
 5. **Build and fix:**

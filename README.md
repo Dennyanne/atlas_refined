@@ -62,7 +62,7 @@ For docs kept current in CI, `build.mjs --mermaid docs/map.mmd` writes the map d
 **See the database.** The datastore holds the real tables: columns, primary and foreign keys, and arrows from
 the code that uses each table. Reads Drizzle, JPA `@Entity`, SQL `CREATE TABLE`, Prisma, and Ecto schemas and
 migrations, and `CREATE TABLE` in JS and Python strings (apps that create their tables from code). Raw SQL in JS,
-Python and Rust strings (`FROM loans`) links that file to the table. Rust code also links to its tables through
+Python, Rust, Elixir and C# strings (`FROM loans`) links that file to the table. Rust code also links to its tables through
 SeaORM `table_name`.
 
 ![Database box with tables and foreign keys](docs/tables.png)
@@ -155,7 +155,10 @@ to the page instead. A flow works with or without an atlas; with one, Claude reu
 - **Numbered arrows** are the calls and replies, in the order they happen. Click a number to see its payload: the real
   shape from the code (the JSON, the SQL, the event, the prompt), with this example's values.
 - **← →** step through the flow. A dot carries the data along each arrow.
-- **Click a box** to see what it does in this flow, its files, and the bodies of the functions behind it.
+- **Click a box** to see what it does in this flow, its files, and the bodies of the functions behind it. Long
+  lines wrap, indented past where the line starts.
+- **Drag the side panel's left edge** to make it wider or narrower; double-click the edge to put it back. The browser
+  remembers the width.
 - **Dashed boxes** are pieces that should exist and don't, and dotted arrows are steps that only happen sometimes.
   Drag boxes to rearrange them; *Reset layout* puts them back.
 
@@ -181,8 +184,8 @@ path to the page.
 /plugin install atlas@atlas
 ```
 
-Then run `/atlas` in any repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, PHP, Elixir, Salesforce Apex
-and LWC), and `/flow` to follow one path through it. Run `/atlas` again later to refresh the map and history.
+Then run `/atlas` in any repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, PHP, Elixir, C#, Swift, Salesforce
+Apex and LWC), and `/flow` to follow one path through it. Run `/atlas` again later to refresh the map and history.
 
 Installing the plugin also turns on the Claude row. Start a new session afterwards, because hooks load when a
 session starts. From then on, each turn that changes code in a repo with an atlas (`.atlas/model.json`) is
@@ -284,6 +287,8 @@ Arrows come from the code itself, not from guesses. For each language:
 | Rust | `use` paths, `crate::` / `super::` / `self::`, per Cargo package and across workspace crates | SeaORM tables; SQL in strings |
 | PHP | `use` lines, names in the same namespace, fully qualified names, `require` / `include` paths | class docblocks and WordPress plugin headers as summaries |
 | Elixir | `alias` / `import` / `use` / `require`, `%Struct{}` and `Mod.fun()` calls, matched to each `defmodule`; remote components in HEEx; colocated and `embed_templates` templates | Ecto schemas and migrations; `@moduledoc` summaries |
+| C# | type names, matched to each declaration by namespace: the file's own namespace and the ones above it, `using` / `using static` / aliases, global usings (in code, `<Using>` in the `.csproj` and `Directory.Build.props`), qualified names; `[Audit]` → `AuditAttribute`; extension method calls | raw SQL in strings; `/// <summary>` summaries |
+| Swift | type names and top-level function calls, matched to each declaration by module: SwiftPM targets (read from `Package.swift`, never run) and the folders beside an `.xcodeproj` (below the repo root when there is none); the file's own module, then `import` / `@testable import` and what those modules `@_exported import`, qualified names (`Core.Plan`); `extension Plan`; types declared in extensions (`Editor.Toolbar`) | summaries from the comment that opens the file, usually a `///`, below Xcode's file header and licence blocks |
 | Salesforce | Apex classes per package directory; LWC `c/…` and `@salesforce/apex/…` imports | |
 
 Outside services (Stripe, an AI API, a WordPress core class) are matched by the packages, hosts or text you list in

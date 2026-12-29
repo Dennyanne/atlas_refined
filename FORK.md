@@ -10,6 +10,7 @@
 | `skills/atlas/build.mjs` | 원본 + `refine.mjs` 2줄 + **핫스팟·규칙·순환 계산**(아래 3번) |
 | `skills/atlas/refined/` | **이 포크에만 있음.** 수정 전부 |
 | `test/refined.test.mjs` | 이 포크에만 있음. 수정이 원본에 제대로 얹히는지 검사 |
+| `test/hover-card.test.mjs` | 원본 + 1줄. 이 포크가 툴팁에 더한 변수를 테스트에 알려 줘요 |
 | `.github/workflows/upstream-check.yml` | 이 포크에만 있음. 매주 원본 업데이트 확인 |
 | `README.md` | 맨 위 안내 1줄만 추가 |
 | `LICENSE` | 원본 그대로 (MIT, 원작자 표시 유지) |
@@ -89,4 +90,4 @@ Atlas 자체 저장소 지도(상자 62개)로도 확인했어요.
 
 ## 테스트
 
-`node --test test/*.test.mjs` 129개와 `test/smoke.sh`가 통과해요.
+`node --test test/*.test.mjs` 219개와 `test/smoke.sh`가 통과해요.
